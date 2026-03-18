@@ -1,0 +1,227 @@
+use std::{fmt::Write, path::Path};
+
+use anyhow::Context;
+use team_api::types::CostInfo;
+use team_core::{
+    agents::{AgentRole, prompts},
+    config::MemoryConfig,
+    memory,
+    orchestrator::{
+        invoke::{AgentInvocation, RealCommandRunner},
+        routing::{self, RecentMessage},
+    },
+    phases::Phase,
+};
+use tokio::sync::mpsc;
+
+use super::{
+    DbConn,
+    session_manager::{self, AgentMessageParams},
+};
+use crate::event::AppEvent;
+
+/// Run a full team discussion in response to a user message.
+///
+/// Spawned as a background task. Stores the message, routes via PM,
+/// invokes selected agents, and streams results to the TUI.
+pub async fn run_discussion(
+    db: DbConn,
+    tx: mpsc::UnboundedSender<AppEvent>,
+    session_id: String,
+    phase: Phase,
+    user_message: String,
+    forced_speakers: Vec<AgentRole>,
+) {
+    if let Err(e) =
+        run_discussion_inner(&db, &tx, &session_id, phase, &user_message, &forced_speakers).await
+    {
+        let _ =
+            tx.send(AppEvent::AgentStreamError { agent: AgentRole::Pm, error: format!("{e:#}") });
+    }
+}
+
+#[allow(clippy::significant_drop_tightening)]
+async fn run_discussion_inner(
+    db: &DbConn,
+    tx: &mpsc::UnboundedSender<AppEvent>,
+    session_id: &str,
+    phase: Phase,
+    user_message: &str,
+    forced_speakers: &[AgentRole],
+) -> anyhow::Result<()> {
+    // 1. Store user message
+    session_manager::store_user_message(db, session_id, phase.db_key(), user_message).await?;
+
+    // 2. Get recent messages for routing context
+    let recent = {
+        let conn = db.lock().await;
+        let msgs = team_db::messages::get_recent(&conn, session_id, 10)?;
+        msgs.into_iter()
+            .map(|m| RecentMessage { role: m.role, content: m.content })
+            .collect::<Vec<_>>()
+    };
+
+    // 3. Build routing prompt and invoke PM for routing decision
+    let forced_names: Vec<String> =
+        forced_speakers.iter().map(|r| r.db_key().to_string()).collect();
+    let routing_prompt =
+        routing::build_routing_prompt(phase.db_key(), &recent, user_message, &forced_names)?;
+
+    let runner = RealCommandRunner;
+    let working_dir = std::env::current_dir().context("getting working directory")?;
+
+    let routing_result = team_core::orchestrator::invoke::invoke_agent(
+        &runner,
+        &AgentInvocation {
+            role: AgentRole::Pm,
+            prompt: routing_prompt,
+            working_dir: working_dir.clone(),
+        },
+    )
+    .await
+    .context("PM routing call")?;
+
+    // 4. Parse routing decision
+    let mut decision =
+        routing::parse_routing_response(&routing_result.output).unwrap_or_else(|_| {
+            // Fallback: if routing fails, just have PM and Architect respond
+            team_core::orchestrator::RoutingDecision {
+                speakers: vec!["pm".into(), "architect".into()],
+                order: team_core::orchestrator::SpeakingOrder::Sequential,
+                pm_commentary: Some(routing_result.output.clone()),
+            }
+        });
+
+    routing::merge_forced_speakers(&mut decision, forced_speakers);
+
+    // 5. If PM has commentary, show it
+    if let Some(ref commentary) = decision.pm_commentary {
+        let _ = tx.send(AppEvent::AgentStreamStart { agent: AgentRole::Pm });
+        let _ =
+            tx.send(AppEvent::AgentStreamChunk { agent: AgentRole::Pm, text: commentary.clone() });
+        let _ = tx.send(AppEvent::AgentStreamEnd {
+            agent: AgentRole::Pm,
+            cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+        });
+
+        session_manager::store_agent_message(
+            db,
+            &AgentMessageParams {
+                session_id,
+                role: "pm",
+                content: commentary,
+                phase: phase.db_key(),
+                model: AgentRole::Pm.model(),
+                input_tokens: 0,
+                output_tokens: 0,
+                cost_usd: routing_result.cost_usd,
+            },
+        )
+        .await?;
+    }
+
+    // 6. Invoke each selected speaker
+    let speakers = decision.speaker_roles();
+    for role in speakers {
+        if role == AgentRole::Pm && decision.pm_commentary.is_some() {
+            continue;
+        }
+
+        if let Err(e) = invoke_speaker(
+            db,
+            tx,
+            &runner,
+            session_id,
+            phase,
+            role,
+            user_message,
+            &recent,
+            &working_dir,
+        )
+        .await
+        {
+            let _ = tx.send(AppEvent::AgentStreamError { agent: role, error: format!("{e:#}") });
+        }
+    }
+
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::significant_drop_tightening)]
+async fn invoke_speaker(
+    db: &DbConn,
+    tx: &mpsc::UnboundedSender<AppEvent>,
+    runner: &RealCommandRunner,
+    session_id: &str,
+    phase: Phase,
+    role: AgentRole,
+    user_message: &str,
+    recent: &[RecentMessage],
+    working_dir: &Path,
+) -> anyhow::Result<()> {
+    // Build system prompt with memories and artifacts
+    let (memories_prompt, artifacts_prompt) = {
+        let conn = db.lock().await;
+        let config = MemoryConfig::default();
+        let memories =
+            memory::retrieve_memories_text_only(&conn, &[role.db_key(), "shared"], 8, &config)?;
+        let prompt_memories = memory::memories_to_prompt(&memories);
+        let artifacts = team_core::artifacts::artifacts_for_prompt(&conn, session_id)?;
+        (prompt_memories, artifacts)
+    };
+
+    let system_prompt =
+        prompts::build_system_prompt(role, phase, &memories_prompt, &artifacts_prompt)?;
+
+    // Build full prompt: system + conversation history + user message
+    let mut full_prompt = system_prompt;
+    full_prompt.push_str("\n\n## Recent Conversation\n");
+    for msg in recent {
+        let _ = writeln!(full_prompt, "[{}]: {}", msg.role, msg.content);
+    }
+    let _ = write!(full_prompt, "\n[user]: {user_message}\n");
+    full_prompt.push_str("\nPlease respond in your role. Be concise and focused.");
+
+    // Signal streaming start
+    let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
+
+    // Invoke claude CLI
+    let result = team_core::orchestrator::invoke::invoke_agent(
+        runner,
+        &AgentInvocation { role, prompt: full_prompt, working_dir: working_dir.to_path_buf() },
+    )
+    .await
+    .context("invoking agent")?;
+
+    // Send the response
+    let _ = tx.send(AppEvent::AgentStreamChunk { agent: role, text: result.output.clone() });
+
+    let actual_cost = result.cost_usd;
+    let _ = tx.send(AppEvent::AgentStreamEnd {
+        agent: role,
+        cost: CostInfo {
+            model: role.model().to_string(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: actual_cost,
+        },
+    });
+
+    // Store response in DB
+    session_manager::store_agent_message(
+        db,
+        &AgentMessageParams {
+            session_id,
+            role: role.db_key(),
+            content: &result.output,
+            phase: phase.db_key(),
+            model: role.model(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: actual_cost,
+        },
+    )
+    .await?;
+
+    Ok(())
+}

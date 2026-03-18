@@ -73,8 +73,8 @@ async fn main() -> anyhow::Result<()> {
 async fn run_app(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
-    _db: &backend::DbConn,
-    _event_tx: mpsc::UnboundedSender<AppEvent>,
+    db: &backend::DbConn,
+    event_tx: mpsc::UnboundedSender<AppEvent>,
     mut event_rx: mpsc::UnboundedReceiver<AppEvent>,
 ) -> anyhow::Result<()> {
     loop {
@@ -96,18 +96,19 @@ async fn run_app(
                                 if let Some(ref action) = parse_command(&text) {
                                     handle_action(app);
                                     let _ = action;
-                                } else {
+                                } else if let Some(sid) = app.session_id.clone() {
                                     app.push_message("You", &text, true);
-                                    app.status_message = if mentions.is_empty() {
-                                        Some("Message sent — awaiting agent responses...".into())
-                                    } else {
-                                        let names: Vec<&str> =
-                                            mentions.iter().map(|m| m.mention_name()).collect();
-                                        Some(format!(
-                                            "Message sent to {} — awaiting responses...",
-                                            names.join(", ")
-                                        ))
-                                    };
+                                    app.status_message = Some("Thinking...".into());
+
+                                    // Spawn background discussion task
+                                    let tx = event_tx.clone();
+                                    let db_clone = db.clone();
+                                    let phase = app.phase;
+                                    tokio::spawn(backend::discussion::run_discussion(
+                                        db_clone, tx, sid, phase, text, mentions,
+                                    ));
+                                } else {
+                                    app.status_message = Some("No active session".into());
                                 }
                             }
                             InputAction::Quit => return Ok(()),

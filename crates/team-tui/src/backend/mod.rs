@@ -1,3 +1,4 @@
+pub mod discussion;
 #[allow(clippy::significant_drop_tightening)]
 pub mod session_manager;
 
