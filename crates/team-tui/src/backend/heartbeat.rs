@@ -184,6 +184,72 @@ async fn run_heartbeat_inner(
         }
 
         PmAction::DraftArtifact { assigned_to, artifact_type, work_item_id, guidance } => {
+            // Soft-enforce discussion minimum: if not enough discussion, redirect to Discuss
+            if discussion_count < 4 {
+                tracing::warn!(
+                    discussion_count,
+                    "PM tried to draft with only {discussion_count} discussion messages, \
+                     redirecting to discuss"
+                );
+                let _ = tx.send(AppEvent::AgentStreamChunk {
+                    agent: AgentRole::Pm,
+                    text: format!("Let's discuss this more before drafting. {guidance}"),
+                });
+                let _ = tx.send(AppEvent::AgentStreamEnd {
+                    agent: AgentRole::Pm,
+                    cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                });
+
+                let fallback_speakers = [AgentRole::Architect, AgentRole::SeniorDev];
+                for role in fallback_speakers {
+                    if let Err(e) = super::discussion::invoke_speaker(
+                        db,
+                        tx,
+                        &runner,
+                        session_id,
+                        session_phase,
+                        role,
+                        &guidance,
+                        &recent,
+                        &working_dir,
+                        embedder,
+                    )
+                    .await
+                    {
+                        let _ = tx.send(AppEvent::AgentStreamError {
+                            agent: role,
+                            error: format!("{e:#}"),
+                        });
+                    }
+                }
+                return Ok(());
+            }
+
+            // Auto-correct artifact_type to match work item depth
+            let artifact_type = if let Some(wi_id) = work_item_id {
+                let conn = db.lock().await;
+                let expected =
+                    team_core::work_items::expected_artifact_for_work_item(&conn, wi_id)?;
+                drop(conn);
+                if artifact_type != expected {
+                    tracing::warn!(
+                        requested = artifact_type,
+                        expected,
+                        wi_id,
+                        "auto-correcting artifact_type for work item"
+                    );
+                }
+                expected.to_string()
+            } else if artifact_type != "prd" {
+                tracing::warn!(
+                    requested = artifact_type,
+                    "auto-correcting to prd (no work_item_id)"
+                );
+                "prd".to_string()
+            } else {
+                artifact_type
+            };
+
             // Finish PM stream
             let _ = tx.send(AppEvent::AgentStreamChunk {
                 agent: AgentRole::Pm,
@@ -386,16 +452,48 @@ async fn run_heartbeat_inner(
                 // Approve the latest artifact for this work item, advance work item
                 approve_latest_artifact_for_work_item(&conn, session_id, wi_id)?;
                 team_core::work_items::complete_work_item(&conn, wi_id)?;
+
+                // Sync session phase based on what was just approved
+                let depth = team_core::work_items::compute_depth(&conn, wi_id)?;
+                let next_session_phase = match depth {
+                    0 => "user_stories",
+                    _ => "impl_plan",
+                };
+                team_db::sessions::update_phase(&conn, session_id, next_session_phase)?;
             } else {
-                // Approve the PRD (session-level)
+                // Approve the PRD (session-level) and advance to RFC phase
                 if let Some(prd) = team_db::artifacts::get_latest_by_type(&conn, session_id, "prd")?
                 {
                     team_db::artifacts::update_status(&conn, prd.id, "approved")?;
                 }
+                team_db::sessions::update_phase(&conn, session_id, "rfc")?;
             }
         }
 
         PmAction::CreateWorkItems { parent_work_item_id, items } => {
+            // Validate max depth: grandchildren (depth 2) are the deepest allowed
+            if let Some(pid) = parent_work_item_id {
+                let conn = db.lock().await;
+                let parent_depth = team_core::work_items::compute_depth(&conn, pid)?;
+                drop(conn);
+                if parent_depth >= 2 {
+                    tracing::warn!(
+                        parent_depth,
+                        "PM tried to create work items beyond impl_plan depth, ignoring"
+                    );
+                    let _ = tx.send(AppEvent::AgentStreamChunk {
+                        agent: AgentRole::Pm,
+                        text: "Cannot create sub-items beyond implementation plan level."
+                            .to_string(),
+                    });
+                    let _ = tx.send(AppEvent::AgentStreamEnd {
+                        agent: AgentRole::Pm,
+                        cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                    });
+                    return Ok(());
+                }
+            }
+
             let count = items.len();
             let _ = tx.send(AppEvent::AgentStreamChunk {
                 agent: AgentRole::Pm,
