@@ -1,0 +1,284 @@
+use team_core::{agents::AgentRole, phases::Phase};
+
+/// Which panel currently has focus for scrolling/input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusPanel {
+    Chat,
+    Artifacts,
+}
+
+/// The animation state of an agent's sprite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpriteState {
+    Idle,
+    #[allow(dead_code)]
+    Thinking,
+    #[allow(dead_code)]
+    Speaking,
+}
+
+/// A chat message displayed in the chat panel.
+#[derive(Debug, Clone)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+    pub is_user: bool,
+}
+
+/// A message currently being streamed from an agent.
+#[derive(Debug, Clone)]
+pub struct StreamingMessage {
+    pub agent: AgentRole,
+    pub partial_text: String,
+}
+
+/// The active artifact tab in the artifacts panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtifactTab {
+    Prd,
+    Rfc,
+    Stories,
+    Plan,
+}
+
+impl ArtifactTab {
+    pub const ALL: [Self; 4] = [Self::Prd, Self::Rfc, Self::Stories, Self::Plan];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Prd => "PRD",
+            Self::Rfc => "RFC",
+            Self::Stories => "Stories",
+            Self::Plan => "Plan",
+        }
+    }
+
+    #[allow(dead_code)]
+    pub const fn artifact_type(self) -> &'static str {
+        match self {
+            Self::Prd => "prd",
+            Self::Rfc => "rfc",
+            Self::Stories => "user_story",
+            Self::Plan => "impl_plan",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Prd => Self::Rfc,
+            Self::Rfc => Self::Stories,
+            Self::Stories => Self::Plan,
+            Self::Plan => Self::Prd,
+        }
+    }
+
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Prd => Self::Plan,
+            Self::Rfc => Self::Prd,
+            Self::Stories => Self::Rfc,
+            Self::Plan => Self::Stories,
+        }
+    }
+}
+
+/// Full application state.
+pub struct App {
+    pub should_quit: bool,
+    #[allow(dead_code)]
+    pub session_id: Option<String>,
+    pub phase: Phase,
+    pub focus: FocusPanel,
+
+    // Chat state
+    pub messages: Vec<ChatMessage>,
+    pub streaming: Option<StreamingMessage>,
+    pub chat_scroll: u16,
+
+    // Input state
+    pub input: String,
+    pub cursor_pos: usize,
+    pub mentions: Vec<AgentRole>,
+    pub show_autocomplete: bool,
+    pub autocomplete_selected: usize,
+
+    // Artifact state
+    pub artifact_tab: ArtifactTab,
+    pub artifact_content: String,
+    pub artifact_scroll: u16,
+
+    // Agent sprites
+    pub sprite_states: [SpriteState; 6],
+    pub animation_frame: usize,
+
+    // Cost tracking
+    pub session_cost: f64,
+
+    // Status messages
+    pub status_message: Option<String>,
+}
+
+impl App {
+    pub const fn new() -> Self {
+        Self {
+            should_quit: false,
+            session_id: None,
+            phase: Phase::Discovery,
+            focus: FocusPanel::Chat,
+
+            messages: Vec::new(),
+            streaming: None,
+            chat_scroll: 0,
+
+            input: String::new(),
+            cursor_pos: 0,
+            mentions: Vec::new(),
+            show_autocomplete: false,
+            autocomplete_selected: 0,
+
+            artifact_tab: ArtifactTab::Prd,
+            artifact_content: String::new(),
+            artifact_scroll: 0,
+
+            sprite_states: [SpriteState::Idle; 6],
+            animation_frame: 0,
+
+            session_cost: 0.0,
+
+            status_message: None,
+        }
+    }
+
+    /// Advance the animation frame counter.
+    pub const fn tick_animation(&mut self) {
+        self.animation_frame = self.animation_frame.wrapping_add(1);
+    }
+
+    /// Add a completed message to the chat.
+    pub fn push_message(&mut self, role: &str, content: &str, is_user: bool) {
+        self.messages.push(ChatMessage {
+            role: role.to_string(),
+            content: content.to_string(),
+            is_user,
+        });
+    }
+
+    /// Start streaming a response from an agent.
+    #[allow(dead_code)]
+    pub fn start_streaming(&mut self, agent: AgentRole) {
+        let idx = agent_index(agent);
+        self.sprite_states[idx] = SpriteState::Thinking;
+        self.streaming = Some(StreamingMessage { agent, partial_text: String::new() });
+    }
+
+    /// Append a text chunk to the current streaming message.
+    #[allow(dead_code)]
+    pub fn append_stream_chunk(&mut self, text: &str) {
+        if let Some(ref mut streaming) = self.streaming {
+            streaming.partial_text.push_str(text);
+            let idx = agent_index(streaming.agent);
+            self.sprite_states[idx] = SpriteState::Speaking;
+        }
+    }
+
+    /// Finish streaming and convert to a permanent message.
+    #[allow(dead_code)]
+    pub fn finish_streaming(&mut self) {
+        if let Some(streaming) = self.streaming.take() {
+            let idx = agent_index(streaming.agent);
+            self.sprite_states[idx] = SpriteState::Idle;
+            self.push_message(streaming.agent.display_name(), &streaming.partial_text, false);
+        }
+    }
+
+    /// Set all sprites to idle.
+    #[allow(dead_code)]
+    pub const fn reset_sprites(&mut self) {
+        self.sprite_states = [SpriteState::Idle; 6];
+    }
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Map an `AgentRole` to its index in the sprite array (0-5).
+pub const fn agent_index(role: AgentRole) -> usize {
+    match role {
+        AgentRole::Pm => 0,
+        AgentRole::Ux => 1,
+        AgentRole::Architect => 2,
+        AgentRole::SeniorDev => 3,
+        AgentRole::JuniorDev1 => 4,
+        AgentRole::JuniorDev2 => 5,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_default_state() {
+        let app = App::new();
+        assert!(!app.should_quit);
+        assert_eq!(app.phase, Phase::Discovery);
+        assert_eq!(app.focus, FocusPanel::Chat);
+        assert!(app.messages.is_empty());
+        assert!(app.input.is_empty());
+    }
+
+    #[test]
+    fn push_message() {
+        let mut app = App::new();
+        app.push_message("PM", "Hello team", false);
+        assert_eq!(app.messages.len(), 1);
+        assert_eq!(app.messages[0].role, "PM");
+    }
+
+    #[test]
+    fn streaming_lifecycle() {
+        let mut app = App::new();
+
+        app.start_streaming(AgentRole::Architect);
+        assert_eq!(app.sprite_states[2], SpriteState::Thinking);
+        assert!(app.streaming.is_some());
+
+        app.append_stream_chunk("Hello ");
+        assert_eq!(app.sprite_states[2], SpriteState::Speaking);
+
+        app.append_stream_chunk("world");
+        assert_eq!(app.streaming.as_ref().unwrap().partial_text, "Hello world");
+
+        app.finish_streaming();
+        assert!(app.streaming.is_none());
+        assert_eq!(app.sprite_states[2], SpriteState::Idle);
+        assert_eq!(app.messages.len(), 1);
+        assert_eq!(app.messages[0].content, "Hello world");
+    }
+
+    #[test]
+    fn artifact_tab_cycle() {
+        let tab = ArtifactTab::Prd;
+        assert_eq!(tab.next(), ArtifactTab::Rfc);
+        assert_eq!(tab.next().next(), ArtifactTab::Stories);
+        assert_eq!(ArtifactTab::Plan.next(), ArtifactTab::Prd);
+        assert_eq!(ArtifactTab::Prd.prev(), ArtifactTab::Plan);
+    }
+
+    #[test]
+    fn agent_index_mapping() {
+        assert_eq!(agent_index(AgentRole::Pm), 0);
+        assert_eq!(agent_index(AgentRole::JuniorDev2), 5);
+    }
+
+    #[test]
+    fn tick_animation_wraps() {
+        let mut app = App::new();
+        app.animation_frame = usize::MAX;
+        app.tick_animation();
+        assert_eq!(app.animation_frame, 0);
+    }
+}
