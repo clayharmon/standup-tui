@@ -82,23 +82,15 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(Line::from(""));
     }
 
-    // Count visual lines after wrapping to auto-scroll correctly
-    let inner_width = inner.width as usize;
+    // Use ratatui's own line_count to match its word-wrapping exactly
+    let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
     #[allow(clippy::cast_possible_truncation)]
-    let visual_lines: u16 = lines
-        .iter()
-        .map(|line| {
-            let char_width: usize = line.spans.iter().map(|s| s.content.len()).sum();
-            let w = inner_width.max(1);
-            char_width.max(1).div_ceil(w) as u16
-        })
-        .sum();
+    let visual_lines = paragraph.line_count(inner.width) as u16;
     let visible = inner.height;
     let auto_bottom = visual_lines.saturating_sub(visible);
     let scroll = auto_bottom.saturating_sub(app.chat_scroll);
 
-    let paragraph =
-        Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false }).scroll((scroll, 0));
+    let paragraph = paragraph.scroll((scroll, 0));
     frame.render_widget(paragraph, inner);
 }
 
@@ -280,5 +272,55 @@ mod tests {
 
         assert!(content.contains("14:31"), "Missing timestamp on user message");
         assert!(!content.contains("tok"), "User messages should not show token count");
+    }
+
+    #[test]
+    fn long_wrapped_message_bottom_visible() {
+        // Use a narrow terminal so word-wrap produces more lines than naive byte/width division.
+        // With width 30 (inner ~28), short words wrap inefficiently: "word1 word2 word3..."
+        // produces more visual lines than ceil(byte_count / width).
+        let backend = TestBackend::new(30, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::default();
+
+        // Build a message with many short words that word-wrap poorly
+        let words: Vec<&str> = (0..30).map(|_| "word").collect();
+        let long_text = words.join(" ");
+        app.messages.push(crate::app::ChatMessage {
+            role: "Architect".to_string(),
+            content: long_text,
+            is_user: false,
+            timestamp: "15:00".to_string(),
+            output_tokens: 100,
+        });
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer().clone();
+        // Extract the last few visible lines (above the bottom border)
+        let last_lines: String = ((buffer.area.height - 4)..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // The bottom padding should be visible, meaning the message content
+        // ends above it (i.e., we scrolled far enough to show the bottom).
+        // If scrolling is broken, the bottom padding never appears and
+        // content is cut off mid-message.
+        // With correct scrolling, the last visible lines should be the
+        // padding area (empty) rather than still showing "word" content.
+        let visible_words = last_lines.matches("word").count();
+        assert!(
+            visible_words <= 4,
+            "Bottom of chat should show padding, not still be mid-message ({visible_words} 'word' occurrences in last 4 rows)"
+        );
     }
 }
