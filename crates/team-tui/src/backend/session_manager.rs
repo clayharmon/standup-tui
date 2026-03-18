@@ -1,0 +1,339 @@
+use anyhow::Context;
+
+use super::DbConn;
+use crate::app::App;
+
+/// Start a new planning session. Updates app state and creates DB record.
+#[allow(dead_code)]
+pub async fn start_session(db: &DbConn, app: &mut App, goal: &str) -> anyhow::Result<()> {
+    let session_id = {
+        let conn = db.lock().await;
+        team_core::session::create_session(&conn, goal).context("creating session")?
+    };
+
+    app.session_id = Some(session_id);
+    app.phase = team_core::phases::Phase::Discovery;
+    app.push_message("System", &format!("Session started. Goal: {goal}\nPhase: Discovery"), false);
+    app.status_message = Some("Session active — Discovery phase".into());
+
+    Ok(())
+}
+
+/// Advance to the next phase. Validates prerequisites.
+#[allow(dead_code)]
+pub async fn advance_phase(db: &DbConn, app: &mut App) -> anyhow::Result<()> {
+    let session_id = app.session_id.as_ref().ok_or_else(|| anyhow::anyhow!("no active session"))?;
+
+    let next = {
+        let conn = db.lock().await;
+        team_core::session::advance_phase(&conn, session_id)?
+    };
+
+    app.phase = next;
+    app.push_message("System", &format!("Advanced to phase: {next}"), false);
+    app.status_message = Some(format!("Phase: {next}"));
+
+    Ok(())
+}
+
+/// Export artifacts for the current session.
+#[allow(dead_code)]
+pub async fn export_artifacts(
+    db: &DbConn,
+    app: &mut App,
+    output_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    let session_id = app.session_id.as_ref().ok_or_else(|| anyhow::anyhow!("no active session"))?;
+
+    let (exported, session_dir) = {
+        let conn = db.lock().await;
+        let session_dir = output_dir.join(session_id);
+        let exported = team_core::artifacts::export::export_session_artifacts(
+            &conn,
+            session_id,
+            &session_dir,
+        )?;
+        (exported, session_dir)
+    };
+
+    if exported.is_empty() {
+        app.status_message = Some("No artifacts to export".into());
+    } else {
+        app.push_message(
+            "System",
+            &format!(
+                "Exported {} artifact(s) to {}: {}",
+                exported.len(),
+                session_dir.display(),
+                exported.join(", ")
+            ),
+            false,
+        );
+        app.status_message = Some(format!("Exported {} artifact(s)", exported.len()));
+    }
+
+    Ok(())
+}
+
+/// Store a user message in the database.
+#[allow(dead_code)]
+pub async fn store_user_message(
+    db: &DbConn,
+    session_id: &str,
+    phase: &str,
+    content: &str,
+) -> anyhow::Result<i64> {
+    let conn = db.lock().await;
+    team_db::messages::insert(
+        &conn,
+        &team_db::messages::NewMessage {
+            session_id,
+            role: "user",
+            content,
+            phase,
+            cost_usd: 0.0,
+            model: None,
+            input_tokens: 0,
+            output_tokens: 0,
+        },
+    )
+    .context("storing user message")
+}
+
+/// Parameters for storing an agent response message.
+#[allow(dead_code)]
+pub struct AgentMessageParams<'a> {
+    pub session_id: &'a str,
+    pub role: &'a str,
+    pub content: &'a str,
+    pub phase: &'a str,
+    pub model: &'a str,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cost_usd: f64,
+}
+
+/// Store an agent response message in the database.
+#[allow(dead_code)]
+pub async fn store_agent_message(
+    db: &DbConn,
+    params: &AgentMessageParams<'_>,
+) -> anyhow::Result<i64> {
+    let conn = db.lock().await;
+    let msg_id = team_db::messages::insert(
+        &conn,
+        &team_db::messages::NewMessage {
+            session_id: params.session_id,
+            role: params.role,
+            content: params.content,
+            phase: params.phase,
+            cost_usd: params.cost_usd,
+            model: Some(params.model),
+            input_tokens: params.input_tokens,
+            output_tokens: params.output_tokens,
+        },
+    )
+    .context("storing agent message")?;
+
+    team_db::agent_state::upsert(&conn, params.session_id, params.role, params.cost_usd)
+        .context("updating agent state")?;
+
+    team_db::cost_log::insert(
+        &conn,
+        &team_db::cost_log::NewCostEntry {
+            session_id: params.session_id,
+            agent_role: params.role,
+            model: params.model,
+            input_tokens: params.input_tokens,
+            output_tokens: params.output_tokens,
+            cost_usd: params.cost_usd,
+        },
+    )
+    .context("logging cost")?;
+
+    Ok(msg_id)
+}
+
+/// Load the latest artifact content for a given tab type.
+#[allow(dead_code)]
+pub async fn load_artifact_content(
+    db: &DbConn,
+    session_id: &str,
+    artifact_type: &str,
+) -> anyhow::Result<Option<String>> {
+    let conn = db.lock().await;
+    let artifact = team_db::artifacts::get_latest_by_type(&conn, session_id, artifact_type)?;
+    Ok(artifact.map(|a| a.content))
+}
+
+/// Get the total cost for the current session.
+#[allow(dead_code)]
+pub async fn session_cost(db: &DbConn, session_id: &str) -> anyhow::Result<f64> {
+    let conn = db.lock().await;
+    team_db::cost_log::total_by_session(&conn, session_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::open_db_in_memory;
+
+    #[tokio::test]
+    async fn start_and_advance_session() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+
+        start_session(&db, &mut app, "Build a feature").await.unwrap();
+        assert!(app.session_id.is_some());
+        assert_eq!(app.phase, team_core::phases::Phase::Discovery);
+        assert!(!app.messages.is_empty());
+
+        // Can't advance without approved artifact
+        let err = advance_phase(&db, &mut app).await;
+        assert!(err.is_err());
+    }
+
+    #[tokio::test]
+    async fn advance_phase_with_approved_artifact() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+
+        start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Create and approve a PRD
+        {
+            let conn = db.lock().await;
+            let id = team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "Test PRD",
+                    content: "# PRD",
+                    phase: "discovery",
+                    created_by: "pm",
+                },
+            )
+            .unwrap();
+            team_db::artifacts::update_status(&conn, id, "approved").unwrap();
+        }
+
+        advance_phase(&db, &mut app).await.unwrap();
+        assert_eq!(app.phase, team_core::phases::Phase::Rfc);
+    }
+
+    #[tokio::test]
+    async fn store_and_load_messages() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+        start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        store_user_message(&db, &session_id, "discovery", "Hello team").await.unwrap();
+        store_agent_message(
+            &db,
+            &AgentMessageParams {
+                session_id: &session_id,
+                role: "pm",
+                content: "Hello! Let's get started.",
+                phase: "discovery",
+                model: "claude-sonnet-4-20250514",
+                input_tokens: 100,
+                output_tokens: 50,
+                cost_usd: 0.01,
+            },
+        )
+        .await
+        .unwrap();
+
+        let cost = session_cost(&db, &session_id).await.unwrap();
+        assert!((cost - 0.01).abs() < f64::EPSILON);
+    }
+
+    #[tokio::test]
+    async fn export_with_no_artifacts() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+        start_session(&db, &mut app, "test").await.unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        export_artifacts(&db, &mut app, dir.path()).await.unwrap();
+        assert!(app.status_message.as_ref().unwrap().contains("No artifacts"));
+    }
+
+    #[tokio::test]
+    async fn export_with_artifacts() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+        start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        {
+            let conn = db.lock().await;
+            team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "PRD",
+                    content: "# PRD Content",
+                    phase: "discovery",
+                    created_by: "pm",
+                },
+            )
+            .unwrap();
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        export_artifacts(&db, &mut app, dir.path()).await.unwrap();
+        assert!(app.status_message.as_ref().unwrap().contains("Exported 1"));
+    }
+
+    #[tokio::test]
+    async fn load_artifact_content_found() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+        start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        {
+            let conn = db.lock().await;
+            team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "PRD",
+                    content: "# My PRD",
+                    phase: "discovery",
+                    created_by: "pm",
+                },
+            )
+            .unwrap();
+        }
+
+        let content = load_artifact_content(&db, &session_id, "prd").await.unwrap();
+        assert_eq!(content, Some("# My PRD".into()));
+    }
+
+    #[tokio::test]
+    async fn load_artifact_content_not_found() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+        start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        let content = load_artifact_content(&db, &session_id, "rfc").await.unwrap();
+        assert!(content.is_none());
+    }
+
+    #[tokio::test]
+    async fn no_session_errors() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::new();
+
+        assert!(advance_phase(&db, &mut app).await.is_err());
+        assert!(export_artifacts(&db, &mut app, std::path::Path::new("/tmp")).await.is_err());
+    }
+}

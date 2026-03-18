@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 crossterm.workspace = true
 ratatui.workspace = true
+rusqlite.workspace = true
 team-api = { path = "../team-api" }
 team-core = { path = "../team-core" }
 team-db = { path = "../team-db" }
@@ -24,6 +25,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
