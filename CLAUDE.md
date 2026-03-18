@@ -40,7 +40,22 @@ crates/
     templates/agents/           6 system prompt templates (pm, ux, architect, senior_dev, jr1, jr2)
     templates/phases/           4 phase context templates (discovery, rfc, user_stories, impl_plan)
   team-tui/
-    src/main.rs                 Entry point (stub, TUI not yet implemented)
+    src/main.rs                 Entry point, terminal setup, event loop, panic hook
+    src/app.rs                  App state, FocusPanel, SpriteState, ChatMessage, ArtifactTab
+    src/event.rs                AppEvent enum (key, agent stream, phase, artifact events)
+    src/actions.rs              Action enum, parse_command() for slash commands
+    src/handlers/input.rs       Key handling: typing, backspace, enter, @autocomplete, Ctrl+C
+    src/handlers/navigation.rs  j/k scroll, h/l artifact tab switching
+    src/ui/mod.rs               Root layout (top bar | content | input | status)
+    src/ui/top_bar.rs           6 agent boxes with half-block sprite rendering
+    src/ui/chat_panel.rs        Scrollable messages with streaming cursor
+    src/ui/artifact_panel.rs    Tabbed PRD/RFC/Stories/Plan viewer
+    src/ui/input_bar.rs         Text input with cursor, @mention autocomplete popup
+    src/ui/status_bar.rs        Phase breadcrumb + cost display
+    src/sprites/mod.rs          SpriteFrame, SpriteSheet, render_halfblock()
+    src/sprites/data.rs         6x6 pixel art for all 6 agents (2-frame bounce)
+    src/backend/mod.rs          DbConn type, open_db/open_db_in_memory, export_dir
+    src/backend/session_manager.rs  Async session lifecycle, message persistence, export
 tests/
   common/mod.rs                 Shared test helpers (stub)
 ```
@@ -119,7 +134,7 @@ In-memory DB for tests: `team_db::open_in_memory()`.
 - **TUI tests**: `ratatui::backend::TestBackend` for widget rendering assertions.
 - **Test runner**: cargo-nextest.
 - **Coverage**: cargo-llvm-cov, 85% line coverage minimum.
-- **Current count**: 87 tests (37 db + 18 api + 32 core).
+- **Current count**: 173 tests (37 db + 18 api + 77 core + 41 tui).
 
 ## CI pipeline
 

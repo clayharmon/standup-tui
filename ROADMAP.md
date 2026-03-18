@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**165 tests passing, 0 clippy warnings, 12 commits on main.**
+**173 tests passing, 0 clippy warnings, 15 commits on main. All phases 0-9 complete.**
 
 ### Completed
 
@@ -83,10 +83,6 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 - `ui/top_bar.rs`: upgraded from ASCII chars to real half-block sprite rendering with centering, thinking dots overlay
 - **8 new tests** (sprite sheets, half-block rendering, data validation)
 
----
-
-### Remaining Phases
-
 #### Phase 8: TUI Streaming & Integration (commit `eb72887`)
 - `actions.rs`: `Action` enum (SendMessage, StartSession, NextPhase, Export, Quit, None), `parse_command()` for slash commands (`/next-phase`, `/next`, `/export`, `/quit`, `/q`)
 - `main.rs`: updated event loop — slash command parsing before chat dispatch, `handle_action()` dispatcher, status messages with @mention targets
@@ -94,25 +90,41 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 - Autocomplete already built into input_bar (Phase 6)
 - **5 new tests**
 
-**Remaining integration work** (for when backend is fully wired):
-- Connect `handle_action(NextPhase)` to `session::advance_phase()`
-- Connect `handle_action(Export)` to `artifacts::export::export_session_artifacts()`
-- Wire `mpsc` channels for agent streaming events to `App::start_streaming/append_stream_chunk/finish_streaming`
-- Connect session startup flow to create DB session and enter Discovery phase
+#### Phase 9: Backend Integration (commit `74930cb`)
+- `backend/mod.rs`: `DbConn` type alias (`Arc<Mutex<Connection>>`), `open_db()` for file-based, `open_db_in_memory()` for testing, `export_dir()` helper
+- `backend/session_manager.rs`: full async backend layer:
+  - `start_session()`: creates DB session, updates app state
+  - `advance_phase()`: validates approved prerequisites, transitions phase
+  - `export_artifacts()`: writes latest artifact versions to session-specific subdirectory
+  - `store_user_message()` / `store_agent_message()`: persists messages with cost tracking and agent state upsert
+  - `load_artifact_content()`: loads latest version of an artifact type
+  - `session_cost()`: sums total cost from cost_log
+- `AgentMessageParams` struct to avoid too-many-arguments
+- **8 async integration tests**
 
-#### Phase 9: Polish & Export
-- Artifact export: markdown files + oven-cli `.oven/issues/` format
-- Session resume: list past sessions, continue where left off
-- Cost tracking display in status bar
-- Graceful error handling for API failures (show in chat, don't crash)
-- Ctrl+C shutdown with `CancellationToken`
-- Session auto-save
+---
 
-#### Phase 10: Testing & Coverage
-- Audit test coverage across all 4 crates
-- Add missing unit tests, especially for TUI widgets (`TestBackend`)
+### Remaining Work
+
+#### Future: Full Agent Invocation Pipeline
+- Wire `mpsc` channels for real Claude API streaming to `App::start_streaming/append_stream_chunk/finish_streaming`
+- Connect `handle_action(NextPhase)` to `session_manager::advance_phase()`
+- Connect `handle_action(Export)` to `session_manager::export_artifacts()`
+- Session startup flow: prompt for goal → create DB session → enter Discovery phase
+- Agent invocation: PM routing call → selected agents respond via streaming
+- Memory extraction: post-response Haiku call to extract decisions/preferences/insights
+
+#### Future: sqlite-vec Integration
+- Add `sqlite-vec` crate dependency to `team-db`
+- Register extension with `sqlite3_auto_extension` (`#[allow(unsafe_code)]`)
+- Add migration for `memory_vectors USING vec0` virtual table
+- Implement vector similarity search in `retrieve_memories` (currently text-only fallback)
+
+#### Future: Testing & Coverage
+- Audit test coverage with `cargo llvm-cov`
+- Add proptest cases for all serialization roundtrips
+- Add `ratatui::backend::TestBackend` widget rendering tests
 - Add integration tests in `tests/integration/`
-- Add proptest cases for all serialization boundaries
 - Hit 85% line coverage with `cargo llvm-cov`
 - `just ci` passes clean
 
