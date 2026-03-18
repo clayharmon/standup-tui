@@ -70,6 +70,7 @@ mod tests {
 
     #[test]
     fn migrations_validate() {
+        register_vec_extension();
         MIGRATIONS.validate().unwrap();
     }
 

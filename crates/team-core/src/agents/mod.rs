@@ -33,7 +33,8 @@ impl AgentRole {
 
     pub const fn model(self) -> &'static str {
         match self {
-            Self::Pm | Self::Architect | Self::SeniorDev | Self::Ux => "sonnet",
+            Self::Pm | Self::Ux => "sonnet",
+            Self::Architect | Self::SeniorDev => "opus",
             Self::JuniorDev1 | Self::JuniorDev2 => "haiku",
         }
     }
@@ -187,7 +188,7 @@ mod tests {
     #[test]
     fn model_tiers() {
         assert!(AgentRole::Pm.model().contains("sonnet"));
-        assert!(AgentRole::Architect.model().contains("sonnet"));
+        assert!(AgentRole::Architect.model().contains("opus"));
         assert!(AgentRole::JuniorDev1.model().contains("haiku"));
         assert!(AgentRole::JuniorDev2.model().contains("haiku"));
     }

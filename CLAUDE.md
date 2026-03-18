@@ -66,8 +66,8 @@ tests/
 |------|-------|--------|---------|---------|
 | PM | Sonnet | `pm` | `@pm` | Orchestrator — decides who speaks |
 | UX | Sonnet | `ux` | `@ux` | User flows, edge cases |
-| Architect | Sonnet | `architect` | `@arch` | Devil's advocate, system design |
-| Senior Dev | Sonnet | `senior_dev` | `@senior` | Devil's advocate, implementation |
+| Architect | Opus | `architect` | `@arch` | Devil's advocate, system design |
+| Senior Dev | Opus | `senior_dev` | `@senior` | Devil's advocate, implementation |
 | Junior Dev 1 | Haiku | `junior_dev_1` | `@jr1` | Clarifying questions |
 | Junior Dev 2 | Haiku | `junior_dev_2` | `@jr2` | "What about..." questions |
 
