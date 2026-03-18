@@ -581,6 +581,28 @@ async fn run_heartbeat_inner(
         }
 
         PmAction::SessionComplete { summary } => {
+            // Validate the session has reached the terminal phase (impl_plan)
+            // before allowing completion. If the PM tries to end early, redirect.
+            if session_phase != standup_core::phases::Phase::ImplPlan {
+                tracing::warn!(
+                    current_phase = session_phase.db_key(),
+                    "PM tried to complete session before reaching impl_plan phase"
+                );
+                let _ = tx.send(AppEvent::AgentStreamChunk {
+                    agent: AgentRole::Pm,
+                    text: format!(
+                        "Cannot complete session — still in {} phase. \
+                         All phases through Implementation Plan must be completed first.",
+                        session_phase.display_name()
+                    ),
+                });
+                let _ = tx.send(AppEvent::AgentStreamEnd {
+                    agent: AgentRole::Pm,
+                    cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                });
+                return Ok(());
+            }
+
             let _ = tx.send(AppEvent::AgentStreamChunk { agent: AgentRole::Pm, text: summary });
             let _ = tx.send(AppEvent::AgentStreamEnd {
                 agent: AgentRole::Pm,
