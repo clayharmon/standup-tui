@@ -6,6 +6,9 @@ use anyhow::Context;
 ///
 /// Runs inference on CPU via ONNX Runtime. The model (~23MB) is downloaded
 /// to `~/.local/share/team/models/` on first use, then loaded from cache.
+///
+/// Cheap to clone — inner model is behind `Arc<Mutex<>>`.
+#[derive(Clone)]
 pub struct LocalEmbedder {
     model: Arc<Mutex<fastembed::TextEmbedding>>,
 }

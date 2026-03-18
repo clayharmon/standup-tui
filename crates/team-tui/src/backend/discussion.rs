@@ -32,9 +32,18 @@ pub async fn run_discussion(
     phase: Phase,
     user_message: String,
     forced_speakers: Vec<AgentRole>,
+    embedder: Option<LocalEmbedder>,
 ) {
-    if let Err(e) =
-        run_discussion_inner(&db, &tx, &session_id, phase, &user_message, &forced_speakers).await
+    if let Err(e) = run_discussion_inner(
+        &db,
+        &tx,
+        &session_id,
+        phase,
+        &user_message,
+        &forced_speakers,
+        embedder.as_ref(),
+    )
+    .await
     {
         let _ =
             tx.send(AppEvent::AgentStreamError { agent: AgentRole::Pm, error: format!("{e:#}") });
@@ -49,6 +58,7 @@ async fn run_discussion_inner(
     phase: Phase,
     user_message: &str,
     forced_speakers: &[AgentRole],
+    embedder: Option<&LocalEmbedder>,
 ) -> anyhow::Result<()> {
     // 1. Store user message
     session_manager::store_user_message(db, session_id, phase.db_key(), user_message).await?;
@@ -125,7 +135,6 @@ async fn run_discussion_inner(
     }
 
     // 6. Invoke each selected speaker
-    let embedder = super::embedder::create_embedder();
     let speakers = decision.speaker_roles();
     tracing::info!(?speakers, "invoking speakers");
     for role in speakers {
@@ -143,7 +152,7 @@ async fn run_discussion_inner(
             user_message,
             &recent,
             &working_dir,
-            embedder.as_ref(),
+            embedder,
         )
         .await
         {

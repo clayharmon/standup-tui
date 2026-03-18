@@ -74,6 +74,9 @@ async fn main() -> anyhow::Result<()> {
     // Open per-repo database at .team/team.db
     let db = backend::open_db().context("opening database")?;
 
+    // Initialize embedding model once (shared across all discussions/heartbeats)
+    let embedder = backend::embedder::create_embedder();
+
     // Create event channel for async agent streaming
     let (event_tx, event_rx) = mpsc::unbounded_channel::<AppEvent>();
 
@@ -87,7 +90,7 @@ async fn main() -> anyhow::Result<()> {
         false,
     );
 
-    let result = run_app(&mut terminal, &mut app, &db, event_tx, event_rx).await;
+    let result = run_app(&mut terminal, &mut app, &db, event_tx, event_rx, embedder.as_ref()).await;
 
     // Restore terminal
     disable_raw_mode().context("disabling raw mode")?;
@@ -104,6 +107,7 @@ async fn run_app(
     db: &backend::DbConn,
     event_tx: mpsc::UnboundedSender<AppEvent>,
     mut event_rx: mpsc::UnboundedReceiver<AppEvent>,
+    embedder: Option<&backend::embedder::LocalEmbedder>,
 ) -> anyhow::Result<()> {
     loop {
         terminal.draw(|f| ui::render(f, app))?;
@@ -126,8 +130,7 @@ async fn run_app(
                         } else {
                             match handle_key(app, key) {
                                 InputAction::Submit(text, mentions) => {
-                                    handle_submit(app, db, &event_tx, text, mentions)
-                                        .await;
+                                    handle_submit(app, db, &event_tx, text, mentions, embedder).await;
                                 }
                                 InputAction::Quit => return Ok(()),
                                 InputAction::None => {
@@ -150,6 +153,7 @@ async fn run_app(
                     let beat = app.beat_count;
                     tokio::spawn(backend::heartbeat::run_heartbeat(
                         db_clone, tx, req.session_id, beat, req.interjection,
+                        embedder.cloned(),
                     ));
                 }
             }
@@ -254,13 +258,14 @@ async fn handle_submit(
     event_tx: &mpsc::UnboundedSender<AppEvent>,
     text: String,
     mentions: Vec<team_core::agents::AgentRole>,
+    embedder: Option<&backend::embedder::LocalEmbedder>,
 ) {
     match parse_command(&text) {
         Some(actions::Action::Resume) => {
             open_session_picker(app, db).await;
         }
         Some(actions::Action::ToggleAutopilot) => {
-            toggle_autopilot(app, db, event_tx);
+            toggle_autopilot(app, db, event_tx, embedder);
         }
         Some(actions::Action::NextPhase) => {
             if let Err(e) = backend::session_manager::advance_phase(db, app).await {
@@ -309,7 +314,13 @@ async fn handle_submit(
                     let db_clone = db.clone();
                     let phase = app.phase;
                     tokio::spawn(backend::discussion::run_discussion(
-                        db_clone, tx, sid, phase, text, mentions,
+                        db_clone,
+                        tx,
+                        sid,
+                        phase,
+                        text,
+                        mentions,
+                        embedder.cloned(),
                     ));
                 }
             }
@@ -322,6 +333,7 @@ fn toggle_autopilot(
     app: &mut App,
     db: &backend::DbConn,
     event_tx: &mpsc::UnboundedSender<AppEvent>,
+    embedder: Option<&backend::embedder::LocalEmbedder>,
 ) {
     if app.autopilot {
         app.autopilot = false;
@@ -341,6 +353,7 @@ fn toggle_autopilot(
             sid,
             0,
             app.user_interjection.take(),
+            embedder.cloned(),
         ));
     } else {
         app.status_message = Some("No active session. Type a goal first.".into());
@@ -670,7 +683,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
         let mut app = test_app();
 
-        handle_submit(&mut app, &db, &tx, "/export".into(), vec![]).await;
+        handle_submit(&mut app, &db, &tx, "/export".into(), vec![], None).await;
         assert!(app.status_message.as_deref().unwrap().contains("Error"));
     }
 
@@ -701,7 +714,7 @@ mod tests {
             .unwrap();
         }
 
-        handle_submit(&mut app, &db, &tx, "/export".into(), vec![]).await;
+        handle_submit(&mut app, &db, &tx, "/export".into(), vec![], None).await;
         assert!(app.status_message.as_deref().unwrap().contains("Exported 1"));
     }
 
@@ -711,7 +724,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
         let mut app = test_app();
 
-        handle_submit(&mut app, &db, &tx, "/next-phase".into(), vec![]).await;
+        handle_submit(&mut app, &db, &tx, "/next-phase".into(), vec![], None).await;
         assert!(app.status_message.as_deref().unwrap().contains("Error"));
     }
 
@@ -722,7 +735,7 @@ mod tests {
         let mut app = test_app();
         app.autopilot = true;
 
-        handle_submit(&mut app, &db, &tx, "/pause".into(), vec![]).await;
+        handle_submit(&mut app, &db, &tx, "/pause".into(), vec![], None).await;
         assert!(!app.autopilot);
         assert!(app.status_message.as_deref().unwrap().contains("paused"));
     }

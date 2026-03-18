@@ -28,9 +28,17 @@ pub async fn run_heartbeat(
     session_id: String,
     beat_count: u32,
     user_interjection: Option<String>,
+    embedder: Option<super::embedder::LocalEmbedder>,
 ) {
-    if let Err(e) =
-        run_heartbeat_inner(&db, &tx, &session_id, beat_count, user_interjection.as_deref()).await
+    if let Err(e) = run_heartbeat_inner(
+        &db,
+        &tx,
+        &session_id,
+        beat_count,
+        user_interjection.as_deref(),
+        embedder.as_ref(),
+    )
+    .await
     {
         tracing::error!("Heartbeat error: {e:#}");
         let _ = tx.send(AppEvent::AgentStreamError {
@@ -48,6 +56,7 @@ async fn run_heartbeat_inner(
     session_id: &str,
     beat_count: u32,
     user_interjection: Option<&str>,
+    embedder: Option<&super::embedder::LocalEmbedder>,
 ) -> anyhow::Result<()> {
     // Safety: enforce beat limit
     if beat_count >= MAX_BEATS {
@@ -58,10 +67,13 @@ async fn run_heartbeat_inner(
     }
 
     // 1. Load session state
-    let (session_goal, recent, work_item_summary, artifact_summary) = {
+    let (session_goal, session_phase, recent, work_item_summary, artifact_summary) = {
         let conn = db.lock().await;
         let session = team_db::sessions::get(&conn, session_id)?
             .ok_or_else(|| anyhow::anyhow!("session not found: {session_id}"))?;
+
+        let phase = team_core::phases::Phase::from_db_key(&session.phase)
+            .unwrap_or(team_core::phases::Phase::Discovery);
 
         let msgs = team_db::messages::get_recent(&conn, session_id, 15)?;
         let recent: Vec<RecentMessage> =
@@ -70,7 +82,7 @@ async fn run_heartbeat_inner(
         let wi_summary = team_core::work_items::summary_for_prompt(&conn, session_id)?;
         let art_summary = build_artifact_summary(&conn, session_id)?;
 
-        (session.goal, recent, wi_summary, art_summary)
+        (session.goal, phase, recent, wi_summary, art_summary)
     };
 
     // 2. Build steering prompt
@@ -138,7 +150,6 @@ async fn run_heartbeat_inner(
             });
 
             // Invoke each speaker
-            let embedder = super::embedder::create_embedder();
             let roles: Vec<AgentRole> =
                 speakers.iter().filter_map(|s| AgentRole::from_db_key(s)).collect();
             for role in roles {
@@ -150,12 +161,12 @@ async fn run_heartbeat_inner(
                     tx,
                     &runner,
                     session_id,
-                    team_core::phases::Phase::Discovery, // TODO: derive from session
+                    session_phase,
                     role,
                     &commentary_text,
                     &recent,
                     &working_dir,
-                    embedder.as_ref(),
+                    embedder,
                 )
                 .await
                 {
