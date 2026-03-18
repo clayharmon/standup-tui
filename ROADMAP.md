@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**173 tests passing, 0 clippy warnings, 15 commits on main. All phases 0-9 complete.**
+**191 tests passing, 0 clippy warnings, 19 commits on main. All core features implemented.**
 
 ### Completed
 

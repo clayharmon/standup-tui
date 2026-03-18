@@ -134,7 +134,7 @@ In-memory DB for tests: `team_db::open_in_memory()`.
 - **TUI tests**: `ratatui::backend::TestBackend` for widget rendering assertions.
 - **Test runner**: cargo-nextest.
 - **Coverage**: cargo-llvm-cov, 85% line coverage minimum.
-- **Current count**: 173 tests (37 db + 18 api + 77 core + 41 tui).
+- **Current count**: 191 tests (42 db + 18 api + 90 core + 41 tui).
 
 ## CI pipeline
 
