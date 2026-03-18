@@ -85,13 +85,20 @@ async fn run_heartbeat_inner(
         (session.goal, phase, recent, wi_summary, art_summary)
     };
 
-    // 2. Build steering prompt
+    // 2. Load discussion count and build steering prompt
+    let discussion_count = {
+        let conn = db.lock().await;
+        let count = team_db::messages::count_discussion_since_last_artifact(&conn, session_id)?;
+        u32::try_from(count).unwrap_or(0)
+    };
+
     let steering_prompt = steering::build_steering_prompt(
         &session_goal,
         &work_item_summary,
         &artifact_summary,
         &recent,
         user_interjection,
+        discussion_count,
     )?;
 
     // 3. Invoke PM
