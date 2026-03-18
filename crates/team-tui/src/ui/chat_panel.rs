@@ -28,15 +28,26 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut lines: Vec<Line> = Vec::new();
 
-    // Render completed messages
+    // Render completed messages, splitting on newlines
     for msg in &app.messages {
         let role_color = if msg.is_user { Color::White } else { role_color(&msg.role) };
-        let role_span = Span::styled(
-            format!("[{}] ", msg.role),
-            Style::default().fg(role_color).add_modifier(Modifier::BOLD),
-        );
-        let content_span = Span::styled(&msg.content, Style::default().fg(Color::Gray));
-        lines.push(Line::from(vec![role_span, content_span]));
+        let role_prefix = format!("[{}] ", msg.role);
+
+        for (i, text_line) in msg.content.split('\n').enumerate() {
+            if i == 0 {
+                let role_span = Span::styled(
+                    role_prefix.clone(),
+                    Style::default().fg(role_color).add_modifier(Modifier::BOLD),
+                );
+                let content_span =
+                    Span::styled(text_line.to_string(), Style::default().fg(Color::Gray));
+                lines.push(Line::from(vec![role_span, content_span]));
+            } else {
+                let content_span =
+                    Span::styled(text_line.to_string(), Style::default().fg(Color::Gray));
+                lines.push(Line::from(content_span));
+            }
+        }
         lines.push(Line::from(""));
     }
 

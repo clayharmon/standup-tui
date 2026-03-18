@@ -24,12 +24,13 @@ pub fn input_height(input_len: usize, area_width: u16) -> u16 {
 
 /// Render the input bar with text input and optional autocomplete popup.
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    let border_color = if app.input_mode { Color::Cyan } else { Color::DarkGray };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Cyan))
-        .title(" > ")
-        .title_style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD));
+        .border_style(Style::default().fg(border_color))
+        .title(if app.input_mode { " > " } else { " [i] insert " })
+        .title_style(Style::default().fg(border_color).add_modifier(Modifier::BOLD));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);

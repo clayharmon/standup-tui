@@ -17,6 +17,9 @@ pub enum Action {
     /// Export artifacts to disk.
     Export,
 
+    /// Resume a previous session (show session picker).
+    Resume,
+
     /// Quit the application.
     Quit,
 
@@ -35,6 +38,10 @@ pub fn parse_command(input: &str) -> Option<Action> {
 
     if trimmed.eq_ignore_ascii_case("/export") {
         return Some(Action::Export);
+    }
+
+    if trimmed.eq_ignore_ascii_case("/resume") {
+        return Some(Action::Resume);
     }
 
     if trimmed.eq_ignore_ascii_case("/quit") || trimmed.eq_ignore_ascii_case("/q") {
@@ -58,6 +65,12 @@ mod tests {
     #[test]
     fn parse_export() {
         assert!(matches!(parse_command("/export"), Some(Action::Export)));
+    }
+
+    #[test]
+    fn parse_resume() {
+        assert!(matches!(parse_command("/resume"), Some(Action::Resume)));
+        assert!(matches!(parse_command("/RESUME"), Some(Action::Resume)));
     }
 
     #[test]

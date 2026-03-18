@@ -106,30 +106,47 @@ async fn run_app(
                             continue;
                         }
 
-                        match handle_key(app, key) {
-                            InputAction::Submit(text, mentions) => {
-                                if let Some(ref action) = parse_command(&text) {
-                                    handle_action(app);
-                                    let _ = action;
-                                } else if let Some(sid) = app.session_id.clone() {
-                                    app.push_message("You", &text, true);
-                                    app.status_message = Some("Thinking...".into());
+                        if app.show_session_picker {
+                            handle_session_picker(app, db, key).await;
+                        } else if !app.input_mode {
+                            handle_nav_mode(app, key);
+                        } else {
+                            match handle_key(app, key) {
+                                InputAction::Submit(text, mentions) => {
+                                    match parse_command(&text) {
+                                        Some(actions::Action::Resume) => {
+                                            open_session_picker(app, db).await;
+                                        }
+                                        Some(_action) => {
+                                            handle_action(app);
+                                        }
+                                        None => {
+                                            if let Some(sid) = app.session_id.clone() {
+                                                app.push_message("You", &text, true);
+                                                app.status_message =
+                                                    Some("Thinking...".into());
 
-                                    // Spawn background discussion task
-                                    let tx = event_tx.clone();
-                                    let db_clone = db.clone();
-                                    let phase = app.phase;
-                                    tokio::spawn(backend::discussion::run_discussion(
-                                        db_clone, tx, sid, phase, text, mentions,
-                                    ));
-                                } else {
-                                    app.status_message = Some("No active session".into());
+                                                let tx = event_tx.clone();
+                                                let db_clone = db.clone();
+                                                let phase = app.phase;
+                                                tokio::spawn(
+                                                    backend::discussion::run_discussion(
+                                                        db_clone, tx, sid, phase, text,
+                                                        mentions,
+                                                    ),
+                                                );
+                                            } else {
+                                                app.status_message =
+                                                    Some("No active session".into());
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                            InputAction::Quit => return Ok(()),
-                            InputAction::None => {
-                                if app.input.is_empty() {
-                                    handlers::navigation::handle_scroll(app, key);
+                                InputAction::Quit => return Ok(()),
+                                InputAction::None => {
+                                    if app.input.is_empty() {
+                                        handlers::navigation::handle_scroll(app, key);
+                                    }
                                 }
                             }
                         }
@@ -190,4 +207,68 @@ fn handle_app_event(app: &mut App, event: AppEvent) {
 
 fn handle_action(app: &mut App) {
     app.status_message = Some("Command received".into());
+}
+
+/// Navigation mode: j/k scroll, i/Enter/slash re-enter input mode.
+fn handle_nav_mode(app: &mut App, key: crossterm::event::KeyEvent) {
+    use crossterm::event::KeyCode;
+    match key.code {
+        KeyCode::Char('i') | KeyCode::Enter => {
+            app.input_mode = true;
+        }
+        KeyCode::Char('/') => {
+            app.input_mode = true;
+            app.input.push('/');
+            app.cursor_pos = 1;
+        }
+        _ => handlers::navigation::handle_scroll(app, key),
+    }
+}
+
+/// Open the session picker popup.
+async fn open_session_picker(app: &mut App, db: &backend::DbConn) {
+    match backend::session_manager::list_sessions(db).await {
+        Ok(sessions) => {
+            app.session_list = sessions;
+            app.session_picker_selected = 0;
+            app.show_session_picker = true;
+        }
+        Err(e) => {
+            app.status_message = Some(format!("Error listing sessions: {e}"));
+        }
+    }
+}
+
+/// Handle keys while the session picker is open.
+async fn handle_session_picker(
+    app: &mut App,
+    db: &backend::DbConn,
+    key: crossterm::event::KeyEvent,
+) {
+    use crossterm::event::KeyCode;
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => {
+            app.show_session_picker = false;
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            if app.session_picker_selected > 0 {
+                app.session_picker_selected -= 1;
+            }
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if app.session_picker_selected + 1 < app.session_list.len() {
+                app.session_picker_selected += 1;
+            }
+        }
+        KeyCode::Enter => {
+            if let Some(entry) = app.session_list.get(app.session_picker_selected) {
+                let sid = entry.id.clone();
+                app.show_session_picker = false;
+                if let Err(e) = backend::session_manager::resume_session(db, app, &sid).await {
+                    app.status_message = Some(format!("Error resuming session: {e}"));
+                }
+            }
+        }
+        _ => {}
+    }
 }

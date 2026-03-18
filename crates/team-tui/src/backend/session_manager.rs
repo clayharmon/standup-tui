@@ -1,7 +1,7 @@
 use anyhow::Context;
 
 use super::DbConn;
-use crate::app::App;
+use crate::app::{App, SessionEntry};
 
 /// Start a new planning session. Updates app state and creates DB record.
 #[allow(dead_code)]
@@ -73,6 +73,66 @@ pub async fn export_artifacts(
     }
 
     Ok(())
+}
+
+/// List all sessions as picker entries.
+pub async fn list_sessions(db: &DbConn) -> anyhow::Result<Vec<SessionEntry>> {
+    let conn = db.lock().await;
+    let sessions = team_db::sessions::list_all(&conn).context("listing sessions")?;
+    Ok(sessions
+        .into_iter()
+        .map(|s| SessionEntry { id: s.id, goal: s.goal, phase: s.phase, updated_at: s.updated_at })
+        .collect())
+}
+
+/// Resume a previous session. Loads session state and message history into app.
+pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> anyhow::Result<()> {
+    let (session, messages, cost) = {
+        let conn = db.lock().await;
+        let session = team_db::sessions::get(&conn, session_id)
+            .context("getting session")?
+            .ok_or_else(|| anyhow::anyhow!("session not found: {session_id}"))?;
+        let messages =
+            team_db::messages::get_by_session(&conn, session_id).context("loading messages")?;
+        let cost =
+            team_db::cost_log::total_by_session(&conn, session_id).context("loading cost")?;
+        (session, messages, cost)
+    };
+
+    let phase: team_core::phases::Phase =
+        session.phase.parse().unwrap_or(team_core::phases::Phase::Discovery);
+
+    app.session_id = Some(session.id);
+    app.phase = phase;
+    app.session_cost = cost;
+    app.messages.clear();
+
+    for msg in &messages {
+        let is_user = msg.role == "user";
+        let role = if is_user { "You" } else { agent_display_name(&msg.role) };
+        app.messages.push(crate::app::ChatMessage {
+            role: role.to_string(),
+            content: msg.content.clone(),
+            is_user,
+        });
+    }
+
+    app.chat_scroll = 0;
+    app.status_message = Some(format!("Resumed session — Phase: {phase}"));
+    Ok(())
+}
+
+fn agent_display_name(role: &str) -> &str {
+    match role {
+        "pm" => "PM",
+        "ux" => "UX",
+        "architect" => "Architect",
+        "senior_dev" => "Sr. Dev",
+        "junior_dev_1" => "Jr. Dev 1",
+        "junior_dev_2" => "Jr. Dev 2",
+        "user" => "You",
+        other => other,
+    }
 }
 
 /// Store a user message in the database.

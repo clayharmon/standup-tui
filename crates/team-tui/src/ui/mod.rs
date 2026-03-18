@@ -1,6 +1,7 @@
 mod artifact_panel;
 mod chat_panel;
 pub mod input_bar;
+mod session_picker;
 mod status_bar;
 mod top_bar;
 
@@ -42,4 +43,9 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // Status bar
     status_bar::render(frame, app, chunks[3]);
+
+    // Session picker overlay (rendered on top of everything)
+    if app.show_session_picker {
+        session_picker::render(frame, app);
+    }
 }

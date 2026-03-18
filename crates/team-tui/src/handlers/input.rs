@@ -48,7 +48,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             InputAction::None
         }
         KeyCode::Esc => {
-            app.show_autocomplete = false;
+            app.input_mode = false;
             InputAction::None
         }
         KeyCode::Char(c) => {

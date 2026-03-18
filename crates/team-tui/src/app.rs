@@ -82,7 +82,17 @@ impl ArtifactTab {
     }
 }
 
+/// An entry in the session picker list.
+#[derive(Debug, Clone)]
+pub struct SessionEntry {
+    pub id: String,
+    pub goal: String,
+    pub phase: String,
+    pub updated_at: String,
+}
+
 /// Full application state.
+#[allow(clippy::struct_excessive_bools)]
 pub struct App {
     pub should_quit: bool,
     #[allow(dead_code)]
@@ -98,9 +108,15 @@ pub struct App {
     // Input state
     pub input: String,
     pub cursor_pos: usize,
+    pub input_mode: bool,
     pub mentions: Vec<AgentRole>,
     pub show_autocomplete: bool,
     pub autocomplete_selected: usize,
+
+    // Session picker state
+    pub show_session_picker: bool,
+    pub session_list: Vec<SessionEntry>,
+    pub session_picker_selected: usize,
 
     // Artifact state
     pub artifact_tab: ArtifactTab,
@@ -132,9 +148,14 @@ impl App {
 
             input: String::new(),
             cursor_pos: 0,
+            input_mode: true,
             mentions: Vec::new(),
             show_autocomplete: false,
             autocomplete_selected: 0,
+
+            show_session_picker: false,
+            session_list: Vec::new(),
+            session_picker_selected: 0,
 
             artifact_tab: ArtifactTab::Prd,
             artifact_content: String::new(),
