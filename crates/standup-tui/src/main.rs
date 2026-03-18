@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == "--prefetch") {
         eprintln!("Downloading embedding model...");
         backend::embedder::LocalEmbedder::new().context("downloading embedding model")?;
-        eprintln!("Done. Model cached at ~/.local/share/team/models/");
+        eprintln!("Done. Model cached at ~/.local/share/standup/models/");
         return Ok(());
     }
 

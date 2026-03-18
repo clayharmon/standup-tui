@@ -5,7 +5,7 @@ use anyhow::Context;
 /// Local embedding model using fastembed (`AllMiniLML6V2`, 384 dimensions).
 ///
 /// Runs inference on CPU via ONNX Runtime. The model (~23MB) is downloaded
-/// to `~/.local/share/team/models/` on first use, then loaded from cache.
+/// to `~/.local/share/standup/models/` on first use, then loaded from cache.
 ///
 /// Cheap to clone — inner model is behind `Arc<Mutex<>>`.
 #[derive(Clone)]

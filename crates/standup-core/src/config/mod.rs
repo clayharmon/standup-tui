@@ -99,7 +99,7 @@ impl Default for ExportConfig {
 }
 
 impl Config {
-    /// Load config from ~/.config/team/config.toml with env var overrides.
+    /// Load config from ~/.config/standup/config.toml with env var overrides.
     pub fn load() -> anyhow::Result<Self> {
         let mut config = Self::default();
 
@@ -179,7 +179,7 @@ impl Config {
         // Walk up looking for existing .standup/
         let mut dir = cwd.as_path();
         loop {
-            let candidate = dir.join(".team");
+            let candidate = dir.join(".standup");
             if candidate.is_dir() {
                 return Ok(candidate);
             }
@@ -190,8 +190,8 @@ impl Config {
         }
 
         // Not found — create in cwd
-        let project = cwd.join(".team");
-        std::fs::create_dir_all(&project).context("creating .team directory")?;
+        let project = cwd.join(".standup");
+        std::fs::create_dir_all(&project).context("creating .standup directory")?;
 
         // Ensure .standup/ is in .gitignore (idempotent)
         ensure_gitignore(&cwd);
@@ -205,7 +205,7 @@ impl Config {
         Ok(dir.join("standup.db"))
     }
 
-    /// Get the global models directory (`~/.local/share/team/models/`).
+    /// Get the global models directory (`~/.local/share/standup/models/`).
     ///
     /// Shared across all projects so the embedding model is only downloaded once.
     pub fn models_dir() -> anyhow::Result<std::path::PathBuf> {
@@ -257,7 +257,7 @@ fn ensure_gitignore(repo_root: &std::path::Path) {
     if !content.is_empty() && !content.ends_with('\n') {
         content.push('\n');
     }
-    content.push_str("\n# Team AI dev simulation data\n.standup/\n");
+    content.push_str("\n# Standup AI dev simulation data\n.standup/\n");
 
     if let Err(e) = std::fs::write(&gitignore_path, content) {
         tracing::warn!("could not update .gitignore: {e}");
@@ -363,5 +363,17 @@ max_cost_per_session = 10.0
         let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
         // Should appear only once
         assert_eq!(content.matches(".standup/").count(), 1);
+    }
+
+    #[test]
+    fn ensure_gitignore_skips_when_old_team_entry_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".gitignore"), ".team\n").unwrap();
+
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        // Should not add .standup/ since .team already covers it
+        assert!(!content.contains(".standup/"));
     }
 }
