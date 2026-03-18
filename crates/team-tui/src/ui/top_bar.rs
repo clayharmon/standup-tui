@@ -83,22 +83,130 @@ fn render_agent_box(
         })
         .collect();
 
-    // Add thinking indicator below sprite if thinking
+    // Add speech bubble above/beside sprite when speaking, thinking dots when thinking
     let mut all_lines = lines;
-    if state == SpriteState::Thinking {
-        let dots = match animation_frame % 4 {
-            0 => ".  ",
-            1 => ".. ",
-            2 => "...",
-            _ => "   ",
-        };
-        let padding = " ".repeat(x_offset);
-        all_lines.push(Line::from(Span::styled(
-            format!("{padding}{dots}"),
-            Style::default().fg(Color::Yellow),
-        )));
+    match state {
+        SpriteState::Speaking => {
+            // Insert a speech bubble at the top: "╭───╮" / "│...│" / "╰─┬─╯"
+            let bubble_lines = vec![
+                Line::from(vec![
+                    Span::raw(" ".repeat(x_offset)),
+                    Span::styled("╭───╮", Style::default().fg(Color::Green)),
+                ]),
+                Line::from(vec![
+                    Span::raw(" ".repeat(x_offset)),
+                    Span::styled("│", Style::default().fg(Color::Green)),
+                    Span::styled("...", Style::default().fg(Color::White)),
+                    Span::styled("│", Style::default().fg(Color::Green)),
+                ]),
+                Line::from(vec![
+                    Span::raw(" ".repeat(x_offset)),
+                    Span::styled("╰─┬─╯", Style::default().fg(Color::Green)),
+                ]),
+            ];
+            // Prepend bubble before sprite
+            all_lines.splice(0..0, bubble_lines);
+        }
+        SpriteState::Thinking => {
+            let dots = match animation_frame % 4 {
+                0 => ".  ",
+                1 => ".. ",
+                2 => "...",
+                _ => "   ",
+            };
+            let padding = " ".repeat(x_offset);
+            all_lines.push(Line::from(Span::styled(
+                format!("{padding}{dots}"),
+                Style::default().fg(Color::Yellow),
+            )));
+        }
+        SpriteState::Idle => {}
     }
 
     let paragraph = Paragraph::new(all_lines);
     frame.render_widget(paragraph, inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+
+    fn make_app_with_state(role: AgentRole, state: SpriteState) -> App {
+        let mut app = App::default();
+        let idx = agent_index(role);
+        app.sprite_states[idx] = state;
+        app
+    }
+
+    #[test]
+    fn speaking_agent_renders_speech_bubble() {
+        let backend = TestBackend::new(80, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = make_app_with_state(AgentRole::Architect, SpriteState::Speaking);
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer().clone();
+        let content = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // Speech bubble chars should appear somewhere in the architect's column
+        assert!(content.contains("╭───╮"), "Missing speech bubble top");
+        assert!(content.contains("..."), "Missing speech bubble dots");
+        assert!(content.contains("╰─┬─╯"), "Missing speech bubble bottom");
+    }
+
+    #[test]
+    fn speaking_agent_has_green_border() {
+        let backend = TestBackend::new(80, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = make_app_with_state(AgentRole::Pm, SpriteState::Speaking);
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        // The PM box is the first column. Check that border color is green.
+        let cell = &terminal.backend().buffer()[(0, 0)];
+        assert_eq!(cell.fg, Color::Green);
+    }
+
+    #[test]
+    fn idle_agent_has_no_bubble() {
+        let backend = TestBackend::new(80, 10);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = make_app_with_state(AgentRole::Architect, SpriteState::Idle);
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer().clone();
+        let content = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        assert!(!content.contains("╭───╮"), "Idle agent should not have speech bubble");
+    }
 }
