@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+async-stream = "0.3"
 futures.workspace = true
 reqwest.workspace = true
 reqwest-eventsource.workspace = true
