@@ -222,6 +222,14 @@ impl Config {
         std::fs::create_dir_all(&exports).context("creating exports directory")?;
         Ok(exports)
     }
+
+    /// Get the ideas directory (`.team/ideas/` in the project root).
+    pub fn ideas_dir() -> anyhow::Result<std::path::PathBuf> {
+        let dir = Self::project_dir()?;
+        let ideas = dir.join("ideas");
+        std::fs::create_dir_all(&ideas).context("creating ideas directory")?;
+        Ok(ideas)
+    }
 }
 
 /// Ensure `.team/` is listed in the repo's `.gitignore`. Idempotent.

@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod artifacts;
+pub mod ceo;
 pub mod config;
 pub mod memory;
 pub mod orchestrator;
