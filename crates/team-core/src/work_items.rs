@@ -405,4 +405,54 @@ mod tests {
         assert!(summary.contains("needs: rfc"));
         assert!(summary.contains("needs: user_story"));
     }
+
+    /// Verify that child depth maps to the correct session phase for advancement.
+    /// This mirrors the heartbeat logic: after `CreateWorkItems`, session phase is set
+    /// to `phase_for_depth(child_depth)`.
+    #[test]
+    fn create_children_advances_phase_correctly() {
+        let conn = setup();
+
+        // Create top-level items (depth 0 → rfc phase)
+        let top = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[WorkItemSpec { title: "Auth".into(), description: String::new() }],
+        )
+        .unwrap();
+        let depth = compute_depth(&conn, top[0]).unwrap();
+        let phase = phase_for_depth(depth);
+        team_db::sessions::update_phase(&conn, "s1", phase).unwrap();
+        let session = team_db::sessions::get(&conn, "s1").unwrap().unwrap();
+        assert_eq!(session.phase, "rfc");
+
+        // Create children (depth 1 → user_stories phase)
+        let mid = create_work_items(
+            &conn,
+            "s1",
+            Some(top[0]),
+            &[WorkItemSpec { title: "Login story".into(), description: String::new() }],
+        )
+        .unwrap();
+        let depth = compute_depth(&conn, mid[0]).unwrap();
+        let phase = phase_for_depth(depth);
+        team_db::sessions::update_phase(&conn, "s1", phase).unwrap();
+        let session = team_db::sessions::get(&conn, "s1").unwrap().unwrap();
+        assert_eq!(session.phase, "user_stories");
+
+        // Create grandchildren (depth 2 → impl_plan phase)
+        let leaf = create_work_items(
+            &conn,
+            "s1",
+            Some(mid[0]),
+            &[WorkItemSpec { title: "Add route".into(), description: String::new() }],
+        )
+        .unwrap();
+        let depth = compute_depth(&conn, leaf[0]).unwrap();
+        let phase = phase_for_depth(depth);
+        team_db::sessions::update_phase(&conn, "s1", phase).unwrap();
+        let session = team_db::sessions::get(&conn, "s1").unwrap().unwrap();
+        assert_eq!(session.phase, "impl_plan");
+    }
 }
