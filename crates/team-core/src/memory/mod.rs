@@ -340,7 +340,7 @@ mod tests {
         .unwrap();
 
         // No embeddings stored — should fall back to text-only
-        let query = vec![0.0f32; 1024];
+        let query = vec![0.0f32; 384];
         let results = retrieve_memories_semantic(&conn, &query, &["pm"], 5, &config).unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].content, "We chose REST");
@@ -376,15 +376,15 @@ mod tests {
         .unwrap();
 
         // Store embeddings: id1 → [1,0,...], id2 → [0,1,...]
-        let mut emb1 = vec![0.0f32; 1024];
+        let mut emb1 = vec![0.0f32; 384];
         emb1[0] = 1.0;
-        let mut emb2 = vec![0.0f32; 1024];
+        let mut emb2 = vec![0.0f32; 384];
         emb2[1] = 1.0;
         team_db::memories::insert_embedding(&conn, id1, &emb1).unwrap();
         team_db::memories::insert_embedding(&conn, id2, &emb2).unwrap();
 
         // Query close to emb1
-        let mut query = vec![0.0f32; 1024];
+        let mut query = vec![0.0f32; 384];
         query[0] = 0.9;
         query[1] = 0.1;
 
@@ -425,7 +425,7 @@ mod tests {
         )
         .unwrap();
 
-        let emb = vec![1.0f32; 1024];
+        let emb = vec![1.0f32; 384];
         team_db::memories::insert_embedding(&conn, id1, &emb).unwrap();
         team_db::memories::insert_embedding(&conn, id2, &emb).unwrap();
 
@@ -464,7 +464,7 @@ mod tests {
         )
         .unwrap();
 
-        let emb = vec![1.0f32; 1024];
+        let emb = vec![1.0f32; 384];
         team_db::memories::insert_embedding(&conn, id1, &emb).unwrap();
 
         // Request more than what KNN can return for this role

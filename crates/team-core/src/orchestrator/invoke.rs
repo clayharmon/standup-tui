@@ -23,6 +23,8 @@ pub struct AgentInvocation {
     pub role: AgentRole,
     pub prompt: String,
     pub working_dir: PathBuf,
+    /// Override the role's default model (e.g. use "haiku" for lightweight routing tasks).
+    pub model_override: Option<&'static str>,
 }
 
 /// Trait for running the claude CLI. Mockable for testing.
@@ -113,8 +115,9 @@ pub async fn invoke_agent<R: CommandRunner>(
     runner: &R,
     invocation: &AgentInvocation,
 ) -> anyhow::Result<AgentResult> {
+    let model = invocation.model_override.unwrap_or_else(|| invocation.role.model());
     runner
-        .run_claude(&invocation.prompt, invocation.role.model(), &invocation.working_dir)
+        .run_claude(&invocation.prompt, model, &invocation.working_dir)
         .await
         .with_context(|| format!("invoking {} agent", invocation.role.display_name()))
 }
@@ -144,6 +147,7 @@ mod tests {
             role: AgentRole::Pm,
             prompt: "test prompt".into(),
             working_dir: PathBuf::from("/tmp"),
+            model_override: None,
         };
 
         let result = invoke_agent(&mock, &invocation).await.unwrap();
@@ -161,9 +165,38 @@ mod tests {
             role: AgentRole::Architect,
             prompt: "test".into(),
             working_dir: PathBuf::from("/tmp"),
+            model_override: None,
         };
 
         let err = invoke_agent(&mock, &invocation).await.unwrap_err();
         assert!(err.to_string().contains("Architect"));
+    }
+
+    #[tokio::test]
+    async fn invoke_agent_model_override() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|_prompt, model, _dir| {
+            let model = model.to_string();
+            Box::pin(async move {
+                assert_eq!(model, "haiku", "model override should take effect");
+                Ok(AgentResult {
+                    output: "ok".into(),
+                    cost_usd: 0.001,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let invocation = AgentInvocation {
+            role: AgentRole::Pm, // default model is "sonnet"
+            prompt: "test".into(),
+            working_dir: PathBuf::from("/tmp"),
+            model_override: Some("haiku"),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert!(result.success);
     }
 }

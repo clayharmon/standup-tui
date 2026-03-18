@@ -84,8 +84,8 @@ impl Default for SessionConfig {
 impl Default for MemoryConfig {
     fn default() -> Self {
         Self {
-            embedding_model: "voyage-3".to_string(),
-            embedding_dimensions: 1024,
+            embedding_model: "AllMiniLML6V2".to_string(),
+            embedding_dimensions: 384,
             similarity_weight: 0.6,
             recency_weight: 0.2,
             importance_weight: 0.2,
