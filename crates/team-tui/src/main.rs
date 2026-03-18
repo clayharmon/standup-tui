@@ -1,6 +1,7 @@
 mod app;
 mod event;
 mod handlers;
+mod sprites;
 mod ui;
 
 use std::{io, time::Duration};

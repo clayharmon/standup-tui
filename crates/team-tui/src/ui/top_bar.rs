@@ -7,7 +7,10 @@ use ratatui::{
 };
 use team_core::agents::AgentRole;
 
-use crate::app::{App, SpriteState, agent_index};
+use crate::{
+    app::{App, SpriteState, agent_index},
+    sprites,
+};
 
 /// Render the top bar with 6 agent avatar boxes.
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
@@ -46,62 +49,55 @@ fn render_agent_box(
         return;
     }
 
-    // Simple ASCII sprite with animation
-    let sprite = sprite_frame(role, state, animation_frame);
-    let lines: Vec<Line> =
-        sprite.iter().map(|s| Line::from(Span::styled(*s, sprite_style(role)))).collect();
+    // Get the sprite sheet and render the current frame
+    let sheet = sprites::data::idle_sheet(role);
+    let tick = animation_frame / 3; // slow down: change frame every 3 ticks (~300ms)
+    let sprite_frame = sheet.frame_at(tick);
+    let halfblocks = sprites::render_halfblock(sprite_frame);
 
-    let paragraph = Paragraph::new(lines);
-    frame.render_widget(paragraph, inner);
-}
+    // Center the sprite in the available space
+    let sprite_width = sprite_frame.width as usize;
+    let available_width = inner.width as usize;
+    let x_offset =
+        if available_width > sprite_width { (available_width - sprite_width) / 2 } else { 0 };
 
-/// Get the sprite frame for the current animation state.
-fn sprite_frame(role: AgentRole, state: SpriteState, frame: usize) -> Vec<&'static str> {
-    let bounce = (frame / 3) % 2 == 0;
-
-    match state {
-        SpriteState::Thinking => {
-            let dots = match frame % 4 {
-                0 => ".  ",
-                1 => ".. ",
-                2 => "...",
-                _ => "   ",
-            };
-            vec![idle_char(role), dots]
-        }
-        SpriteState::Speaking => {
-            let mouth = if frame % 2 == 0 { " o " } else { " - " };
-            vec![idle_char(role), mouth]
-        }
-        SpriteState::Idle => {
-            if bounce {
-                vec![idle_char(role), "   "]
-            } else {
-                vec![" ", idle_char(role)]
+    let lines: Vec<Line> = halfblocks
+        .iter()
+        .map(|row| {
+            let mut spans = Vec::new();
+            if x_offset > 0 {
+                spans.push(Span::raw(" ".repeat(x_offset)));
             }
-        }
-    }
-}
+            for &(ch, fg, bg) in row {
+                let mut style = Style::default();
+                if let Some(fg_color) = fg {
+                    style = style.fg(fg_color);
+                }
+                if let Some(bg_color) = bg {
+                    style = style.bg(bg_color);
+                }
+                spans.push(Span::styled(String::from(ch), style));
+            }
+            Line::from(spans)
+        })
+        .collect();
 
-const fn idle_char(role: AgentRole) -> &'static str {
-    match role {
-        AgentRole::Pm => " @>",
-        AgentRole::Ux => " @~",
-        AgentRole::Architect => " @#",
-        AgentRole::SeniorDev => " @*",
-        AgentRole::JuniorDev1 => " @?",
-        AgentRole::JuniorDev2 => " @!",
+    // Add thinking indicator below sprite if thinking
+    let mut all_lines = lines;
+    if state == SpriteState::Thinking {
+        let dots = match animation_frame % 4 {
+            0 => ".  ",
+            1 => ".. ",
+            2 => "...",
+            _ => "   ",
+        };
+        let padding = " ".repeat(x_offset);
+        all_lines.push(Line::from(Span::styled(
+            format!("{padding}{dots}"),
+            Style::default().fg(Color::Yellow),
+        )));
     }
-}
 
-fn sprite_style(role: AgentRole) -> Style {
-    let color = match role {
-        AgentRole::Pm => Color::Cyan,
-        AgentRole::Ux => Color::Magenta,
-        AgentRole::Architect => Color::Blue,
-        AgentRole::SeniorDev => Color::Green,
-        AgentRole::JuniorDev1 => Color::Yellow,
-        AgentRole::JuniorDev2 => Color::Red,
-    };
-    Style::default().fg(color)
+    let paragraph = Paragraph::new(all_lines);
+    frame.render_widget(paragraph, inner);
 }
