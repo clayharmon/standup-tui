@@ -48,6 +48,7 @@ const fn scroll_up(app: &mut App) {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use crossterm::event::{KeyEvent, KeyModifiers};
 
@@ -60,7 +61,7 @@ mod tests {
 
     #[test]
     fn scroll_chat_up_and_down() {
-        let mut app = App::new();
+        let mut app = App::default();
         app.focus = FocusPanel::Chat;
 
         // k (up) increases offset from bottom
@@ -78,7 +79,7 @@ mod tests {
 
     #[test]
     fn scroll_artifacts() {
-        let mut app = App::new();
+        let mut app = App::default();
         app.focus = FocusPanel::Artifacts;
 
         handle_scroll(&mut app, key(KeyCode::Down));
@@ -87,7 +88,7 @@ mod tests {
 
     #[test]
     fn tab_switching_in_artifacts() {
-        let mut app = App::new();
+        let mut app = App::default();
         app.focus = FocusPanel::Artifacts;
         assert_eq!(app.artifact_tab, ArtifactTab::Prd);
 
@@ -100,7 +101,7 @@ mod tests {
 
     #[test]
     fn tab_switch_resets_scroll() {
-        let mut app = App::new();
+        let mut app = App::default();
         app.focus = FocusPanel::Artifacts;
         app.artifact_scroll = 10;
 

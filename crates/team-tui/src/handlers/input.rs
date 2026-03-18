@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn typing_characters() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('h')));
         handle_key(&mut app, key(KeyCode::Char('i')));
         assert_eq!(app.input, "hi");
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn backspace_removes_character() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('a')));
         handle_key(&mut app, key(KeyCode::Char('b')));
         handle_key(&mut app, key(KeyCode::Backspace));
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn enter_submits_message() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('h')));
         handle_key(&mut app, key(KeyCode::Char('i')));
 
@@ -183,19 +183,19 @@ mod tests {
 
     #[test]
     fn empty_enter_does_nothing() {
-        let mut app = App::new();
+        let mut app = App::default();
         assert!(matches!(handle_key(&mut app, key(KeyCode::Enter)), InputAction::None));
     }
 
     #[test]
     fn ctrl_c_quits() {
-        let mut app = App::new();
+        let mut app = App::default();
         assert!(matches!(handle_key(&mut app, ctrl(KeyCode::Char('c'))), InputAction::Quit));
     }
 
     #[test]
     fn tab_switches_focus() {
-        let mut app = App::new();
+        let mut app = App::default();
         assert_eq!(app.focus, FocusPanel::Chat);
         handle_key(&mut app, key(KeyCode::Tab));
         assert_eq!(app.focus, FocusPanel::Artifacts);
@@ -205,14 +205,14 @@ mod tests {
 
     #[test]
     fn at_triggers_autocomplete() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('@')));
         assert!(app.show_autocomplete);
     }
 
     #[test]
     fn autocomplete_selection_and_insert() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('@')));
         assert!(app.show_autocomplete);
 
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn esc_closes_autocomplete() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('@')));
         assert!(app.show_autocomplete);
         handle_key(&mut app, key(KeyCode::Esc));
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn cursor_movement() {
-        let mut app = App::new();
+        let mut app = App::default();
         handle_key(&mut app, key(KeyCode::Char('a')));
         handle_key(&mut app, key(KeyCode::Char('b')));
         handle_key(&mut app, key(KeyCode::Left));
