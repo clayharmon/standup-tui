@@ -199,4 +199,127 @@ mod tests {
         let result = invoke_agent(&mock, &invocation).await.unwrap();
         assert!(result.success);
     }
+
+    /// Helper that mirrors the heartbeat drafting override logic.
+    fn drafting_model_override(role: AgentRole) -> Option<&'static str> {
+        if role.model() == "opus" { Some("sonnet") } else { None }
+    }
+
+    #[tokio::test]
+    async fn drafting_override_downgrades_architect_to_sonnet() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|_prompt, model, _dir| {
+            let model = model.to_string();
+            Box::pin(async move {
+                assert_eq!(model, "sonnet", "architect should use sonnet for drafting");
+                Ok(AgentResult {
+                    output: "draft".into(),
+                    cost_usd: 0.01,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let role = AgentRole::Architect;
+        let invocation = AgentInvocation {
+            role,
+            prompt: "draft a PRD".into(),
+            working_dir: PathBuf::from("/tmp"),
+            model_override: drafting_model_override(role),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert!(result.success);
+    }
+
+    #[tokio::test]
+    async fn drafting_override_downgrades_senior_dev_to_sonnet() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|_prompt, model, _dir| {
+            let model = model.to_string();
+            Box::pin(async move {
+                assert_eq!(model, "sonnet", "senior dev should use sonnet for drafting");
+                Ok(AgentResult {
+                    output: "draft".into(),
+                    cost_usd: 0.01,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let role = AgentRole::SeniorDev;
+        let invocation = AgentInvocation {
+            role,
+            prompt: "draft an RFC".into(),
+            working_dir: PathBuf::from("/tmp"),
+            model_override: drafting_model_override(role),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert!(result.success);
+    }
+
+    #[tokio::test]
+    async fn drafting_override_keeps_sonnet_roles_unchanged() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|_prompt, model, _dir| {
+            let model = model.to_string();
+            Box::pin(async move {
+                assert_eq!(model, "sonnet", "PM should stay on sonnet (no override)");
+                Ok(AgentResult {
+                    output: "draft".into(),
+                    cost_usd: 0.01,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let role = AgentRole::Pm;
+        assert!(drafting_model_override(role).is_none());
+        let invocation = AgentInvocation {
+            role,
+            prompt: "draft a PRD".into(),
+            working_dir: PathBuf::from("/tmp"),
+            model_override: drafting_model_override(role),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert!(result.success);
+    }
+
+    #[tokio::test]
+    async fn drafting_override_keeps_haiku_roles_unchanged() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|_prompt, model, _dir| {
+            let model = model.to_string();
+            Box::pin(async move {
+                assert_eq!(model, "haiku", "QE should stay on haiku (no override)");
+                Ok(AgentResult {
+                    output: "draft".into(),
+                    cost_usd: 0.001,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let role = AgentRole::Qe;
+        assert!(drafting_model_override(role).is_none());
+        let invocation = AgentInvocation {
+            role,
+            prompt: "draft".into(),
+            working_dir: PathBuf::from("/tmp"),
+            model_override: drafting_model_override(role),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert!(result.success);
+    }
 }
