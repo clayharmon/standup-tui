@@ -76,6 +76,31 @@ pub fn get_recent(conn: &Connection, session_id: &str, limit: u32) -> anyhow::Re
     Ok(rows)
 }
 
+/// Count agent discussion messages since the most recent artifact was created.
+///
+/// Excludes steering, drafting, and revision messages (internal orchestration)
+/// and user messages. If no artifacts exist yet, counts all discussion messages.
+pub fn count_discussion_since_last_artifact(
+    conn: &Connection,
+    session_id: &str,
+) -> anyhow::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM messages
+         WHERE session_id = ?1
+           AND phase NOT IN ('steering', 'drafting', 'revision')
+           AND role != 'user'
+           AND id > COALESCE(
+               (SELECT MAX(m2.id) FROM messages m2
+                WHERE m2.session_id = ?1
+                  AND m2.phase IN ('drafting', 'revision')),
+               0
+           )",
+        params![session_id],
+        |row| row.get(0),
+    )
+    .context("counting discussion messages since last artifact")
+}
+
 pub fn count_by_session(conn: &Connection, session_id: &str) -> anyhow::Result<i64> {
     conn.query_row(
         "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
@@ -164,5 +189,46 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let result = insert(&conn, &new_msg("pm", "orphan"));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn discussion_count_empty_session() {
+        let conn = setup();
+        assert_eq!(count_discussion_since_last_artifact(&conn, "s1").unwrap(), 0);
+    }
+
+    #[test]
+    fn discussion_count_excludes_steering_and_user() {
+        let conn = setup();
+        // User message — excluded
+        insert(&conn, &new_msg("user", "hi")).unwrap();
+        // Steering message — excluded
+        insert(&conn, &NewMessage { phase: "steering", ..new_msg("pm", "steering decision") })
+            .unwrap();
+        // Discussion message — counted
+        insert(&conn, &new_msg("architect", "good point")).unwrap();
+        insert(&conn, &new_msg("ux", "I agree")).unwrap();
+
+        assert_eq!(count_discussion_since_last_artifact(&conn, "s1").unwrap(), 2);
+    }
+
+    #[test]
+    fn discussion_count_resets_after_drafting() {
+        let conn = setup();
+        // Some discussion
+        insert(&conn, &new_msg("architect", "let's do X")).unwrap();
+        insert(&conn, &new_msg("senior_dev", "sounds good")).unwrap();
+
+        // A drafting message (simulates artifact creation)
+        insert(
+            &conn,
+            &NewMessage { phase: "drafting", ..new_msg("architect", "# RFC content...") },
+        )
+        .unwrap();
+
+        // New discussion after draft
+        insert(&conn, &new_msg("ux", "looks good but...")).unwrap();
+
+        assert_eq!(count_discussion_since_last_artifact(&conn, "s1").unwrap(), 1);
     }
 }
