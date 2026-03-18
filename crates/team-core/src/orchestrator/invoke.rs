@@ -74,10 +74,10 @@ impl CommandRunner for RealCommandRunner {
 
         tracing::info!("waiting for claude response...");
 
-        // Wait for completion with timeout (2 minutes)
-        let output = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output())
+        // Wait for completion with timeout (4 minutes)
+        let output = tokio::time::timeout(Duration::from_secs(240), child.wait_with_output())
             .await
-            .context("claude CLI timed out after 120 seconds")?
+            .context("claude CLI timed out after 240 seconds")?
             .context("waiting for claude")?;
 
         let stderr_str = String::from_utf8_lossy(&output.stderr);

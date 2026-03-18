@@ -43,6 +43,14 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    // Handle --prefetch: download embedding model and exit
+    if std::env::args().any(|a| a == "--prefetch") {
+        eprintln!("Downloading embedding model...");
+        backend::embedder::LocalEmbedder::new().context("downloading embedding model")?;
+        eprintln!("Done. Model cached at ~/.cache/fastembed/");
+        return Ok(());
+    }
+
     // Handle --reroll flag
     let reroll = std::env::args().any(|a| a == "--reroll");
     let sprite_theme = compute_sprite_theme(reroll)?;

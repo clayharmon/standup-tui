@@ -54,3 +54,32 @@ pub fn create_embedder() -> Option<LocalEmbedder> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Single test to avoid concurrent ONNX model init across nextest processes.
+    #[tokio::test]
+    async fn embedder_loads_and_produces_384_dim_vectors() {
+        // create_embedder() wraps LocalEmbedder::new()
+        let embedder = create_embedder().expect("model should load from cache");
+
+        // Multi-text batch
+        let texts = vec!["hello world".to_string(), "test embedding".to_string()];
+        let vectors = embedder.embed(&texts).await.unwrap();
+        assert_eq!(vectors.len(), 2);
+        for v in &vectors {
+            assert_eq!(v.len(), 384, "AllMiniLML6V2 should produce 384-dim vectors");
+        }
+
+        // Single text
+        let vectors = embedder.embed(&["single input".to_string()]).await.unwrap();
+        assert_eq!(vectors.len(), 1);
+        assert_eq!(vectors[0].len(), 384);
+
+        // Empty batch
+        let vectors = embedder.embed(&[]).await.unwrap();
+        assert!(vectors.is_empty());
+    }
+}
