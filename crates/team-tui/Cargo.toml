@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 crossterm.workspace = true
 fastembed.workspace = true
 pulldown-cmark = { version = "0.13.1", default-features = false }

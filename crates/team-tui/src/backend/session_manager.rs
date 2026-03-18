@@ -125,10 +125,20 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
     for msg in &messages {
         let is_user = msg.role == "user";
         let role = if is_user { "You" } else { agent_display_name(&msg.role) };
+        // Extract HH:MM from the stored timestamp (ISO 8601 format)
+        let timestamp = if msg.created_at.len() >= 16 {
+            msg.created_at[11..16].to_string()
+        } else {
+            msg.created_at.clone()
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let output_tokens = msg.output_tokens as u32;
         app.messages.push(crate::app::ChatMessage {
             role: role.to_string(),
             content: msg.content.clone(),
             is_user,
+            timestamp,
+            output_tokens,
         });
     }
 

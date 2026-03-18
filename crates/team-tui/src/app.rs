@@ -1,3 +1,4 @@
+use chrono::Local;
 use ratatui::style::Color;
 use team_core::{agents::AgentRole, phases::Phase};
 
@@ -24,6 +25,10 @@ pub struct ChatMessage {
     pub role: String,
     pub content: String,
     pub is_user: bool,
+    /// Wall-clock timestamp when the message was created (HH:MM).
+    pub timestamp: String,
+    /// Output token count for this message (0 for user messages).
+    pub output_tokens: u32,
 }
 
 /// A message currently being streamed from an agent.
@@ -213,6 +218,8 @@ impl App {
             role: role.to_string(),
             content: content.to_string(),
             is_user,
+            timestamp: Local::now().format("%H:%M").to_string(),
+            output_tokens: 0,
         });
         self.chat_scroll = 0;
     }
@@ -237,11 +244,18 @@ impl App {
 
     /// Finish streaming and convert to a permanent message.
     #[allow(dead_code)]
-    pub fn finish_streaming(&mut self) {
+    pub fn finish_streaming(&mut self, output_tokens: u32) {
         if let Some(streaming) = self.streaming.take() {
             let idx = agent_index(streaming.agent);
             self.sprite_states[idx] = SpriteState::Idle;
-            self.push_message(streaming.agent.display_name(), &streaming.partial_text, false);
+            self.messages.push(ChatMessage {
+                role: streaming.agent.display_name().to_string(),
+                content: streaming.partial_text,
+                is_user: false,
+                timestamp: Local::now().format("%H:%M").to_string(),
+                output_tokens,
+            });
+            self.chat_scroll = 0;
         }
     }
 
@@ -285,15 +299,20 @@ mod tests {
     }
 
     #[test]
-    fn push_message() {
+    fn push_message_has_timestamp() {
         let mut app = App::default();
         app.push_message("PM", "Hello team", false);
         assert_eq!(app.messages.len(), 1);
         assert_eq!(app.messages[0].role, "PM");
+        // Timestamp should be HH:MM format
+        assert_eq!(app.messages[0].timestamp.len(), 5);
+        assert!(app.messages[0].timestamp.contains(':'));
+        // User messages have 0 output_tokens
+        assert_eq!(app.messages[0].output_tokens, 0);
     }
 
     #[test]
-    fn streaming_lifecycle() {
+    fn streaming_lifecycle_preserves_tokens() {
         let mut app = App::default();
 
         app.start_streaming(AgentRole::Architect);
@@ -306,11 +325,22 @@ mod tests {
         app.append_stream_chunk("world");
         assert_eq!(app.streaming.as_ref().unwrap().partial_text, "Hello world");
 
-        app.finish_streaming();
+        app.finish_streaming(42);
         assert!(app.streaming.is_none());
         assert_eq!(app.sprite_states[2], SpriteState::Idle);
         assert_eq!(app.messages.len(), 1);
         assert_eq!(app.messages[0].content, "Hello world");
+        assert_eq!(app.messages[0].output_tokens, 42);
+        assert!(!app.messages[0].timestamp.is_empty());
+    }
+
+    #[test]
+    fn finish_streaming_zero_tokens_on_error() {
+        let mut app = App::default();
+        app.start_streaming(AgentRole::Pm);
+        app.append_stream_chunk("partial");
+        app.finish_streaming(0);
+        assert_eq!(app.messages[0].output_tokens, 0);
     }
 
     #[test]

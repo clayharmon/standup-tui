@@ -32,13 +32,20 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     // Render completed messages with markdown support
     for msg in &app.messages {
         let role_color = if msg.is_user { Color::White } else { role_color(&msg.role) };
-        let role_prefix = format!("[{}] ", msg.role);
 
-        // Role prefix on its own line
-        lines.push(Line::from(Span::styled(
-            role_prefix,
+        // Role prefix + timestamp + token count on one line
+        let mut header_spans = vec![Span::styled(
+            format!("[{}] ", msg.role),
             Style::default().fg(role_color).add_modifier(Modifier::BOLD),
-        )));
+        )];
+        header_spans.push(Span::styled(&msg.timestamp, Style::default().fg(Color::DarkGray)));
+        if msg.output_tokens > 0 {
+            header_spans.push(Span::styled(
+                format!("  {}tok", msg.output_tokens),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        lines.push(Line::from(header_spans));
 
         // Render markdown content
         let md_lines = render_markdown(&msg.content);
@@ -198,5 +205,80 @@ fn role_color(role: &str) -> Color {
         "Jr. Dev" => Color::Yellow,
         "QE" => Color::Red,
         _ => Color::White,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+
+    #[test]
+    fn chat_renders_timestamp_and_tokens() {
+        let backend = TestBackend::new(60, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::default();
+        app.messages.push(crate::app::ChatMessage {
+            role: "PM".to_string(),
+            content: "Hello team".to_string(),
+            is_user: false,
+            timestamp: "14:30".to_string(),
+            output_tokens: 256,
+        });
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer().clone();
+        let content = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        assert!(content.contains("[PM]"), "Missing role prefix");
+        assert!(content.contains("14:30"), "Missing timestamp");
+        assert!(content.contains("256tok"), "Missing token count");
+        assert!(content.contains("Hello team"), "Missing message content");
+    }
+
+    #[test]
+    fn chat_hides_tokens_for_user_messages() {
+        let backend = TestBackend::new(60, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::default();
+        app.messages.push(crate::app::ChatMessage {
+            role: "You".to_string(),
+            content: "My message".to_string(),
+            is_user: true,
+            timestamp: "14:31".to_string(),
+            output_tokens: 0,
+        });
+
+        terminal
+            .draw(|frame| {
+                render(frame, &app, frame.area());
+            })
+            .unwrap();
+
+        let buffer = terminal.backend().buffer().clone();
+        let content = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        assert!(content.contains("14:31"), "Missing timestamp on user message");
+        assert!(!content.contains("tok"), "User messages should not show token count");
     }
 }

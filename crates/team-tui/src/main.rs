@@ -183,7 +183,7 @@ fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> 
             app.append_stream_chunk(&text);
         }
         AppEvent::AgentStreamEnd { agent, cost } => {
-            app.finish_streaming();
+            app.finish_streaming(cost.output_tokens);
             app.session_cost += cost.cost_usd;
             app.status_message = if cost.cost_usd > 0.0001 {
                 Some(format!("{} responded (${:.4})", agent.display_name(), cost.cost_usd))
@@ -192,7 +192,7 @@ fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> 
             };
         }
         AppEvent::AgentStreamError { agent, error } => {
-            app.finish_streaming();
+            app.finish_streaming(0);
             app.push_message(
                 "System",
                 &format!("Error from {}: {error}", agent.display_name()),
