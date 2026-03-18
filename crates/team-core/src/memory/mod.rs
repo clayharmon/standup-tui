@@ -1,5 +1,8 @@
+pub mod extraction;
 pub mod retrieval;
 pub mod types;
+
+use std::collections::HashSet;
 
 use anyhow::Context;
 use rusqlite::Connection;
@@ -65,6 +68,78 @@ pub fn retrieve_memories_text_only(
         .collect();
 
     Ok(rank_memories(scored, limit))
+}
+
+/// Retrieve and score memories using vector similarity search.
+///
+/// Takes a pre-computed query embedding and uses KNN search to find semantically
+/// similar memories. Falls back to text-only retrieval if no vectors exist.
+/// Results from both paths are deduplicated and ranked by hybrid score.
+pub fn retrieve_memories_semantic(
+    conn: &Connection,
+    query_embedding: &[f32],
+    agent_roles: &[&str],
+    limit: usize,
+    config: &MemoryConfig,
+) -> anyhow::Result<Vec<ScoredMemory>> {
+    #[allow(clippy::cast_possible_truncation)]
+    let fetch_limit = (limit * 3).min(50) as u32;
+    let knn_results = team_db::memories::search_similar(conn, query_embedding, fetch_limit)
+        .context("vector search")?;
+
+    if knn_results.is_empty() {
+        return retrieve_memories_text_only(conn, agent_roles, limit, config);
+    }
+
+    let now = chrono::Utc::now();
+    let role_set: HashSet<&str> = agent_roles.iter().copied().collect();
+
+    let mut scored = Vec::new();
+    for (memory_id, distance) in &knn_results {
+        let Some(mem) = team_db::memories::get(conn, *memory_id)? else {
+            continue;
+        };
+
+        if !role_set.contains(mem.agent_role.as_str()) {
+            continue;
+        }
+
+        let days_since = parse_days_since(&mem.last_accessed_at, now);
+        let similarity = distance_to_similarity(*distance);
+        let score = hybrid_score(similarity, days_since, mem.importance, config);
+
+        scored.push(ScoredMemory {
+            id: mem.id,
+            agent_role: mem.agent_role,
+            memory_type: mem.memory_type,
+            content: mem.content,
+            importance: mem.importance,
+            similarity,
+            recency_score: recency_score(days_since),
+            final_score: score,
+        });
+    }
+
+    // Supplement with text-only results if vector search had too few matches
+    if scored.len() < limit {
+        let text_results = retrieve_memories_text_only(conn, agent_roles, limit, config)?;
+        let existing_ids: HashSet<i64> = scored.iter().map(|m| m.id).collect();
+        for m in text_results {
+            if !existing_ids.contains(&m.id) {
+                scored.push(m);
+            }
+        }
+    }
+
+    Ok(rank_memories(scored, limit))
+}
+
+/// Convert L2 distance to a similarity score in [0, 1].
+///
+/// Uses reciprocal mapping: `1 / (1 + distance)`. Returns 1.0 for identical
+/// vectors (distance 0) and approaches 0 for distant vectors.
+fn distance_to_similarity(distance: f64) -> f64 {
+    1.0 / (1.0 + distance)
 }
 
 /// Convert scored memories to the prompt format for injection into system prompts.
@@ -230,5 +305,171 @@ mod tests {
         let config = MemoryConfig::default();
         let results = retrieve_memories_text_only(&conn, &["pm"], 5, &config).unwrap();
         assert!(results.is_empty());
+    }
+
+    #[test]
+    fn distance_to_similarity_zero_is_one() {
+        assert!((distance_to_similarity(0.0) - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn distance_to_similarity_monotonically_decreasing() {
+        let s1 = distance_to_similarity(0.5);
+        let s2 = distance_to_similarity(1.0);
+        let s3 = distance_to_similarity(2.0);
+        assert!(s1 > s2);
+        assert!(s2 > s3);
+        assert!(s3 > 0.0);
+    }
+
+    #[test]
+    fn semantic_retrieval_falls_back_when_no_vectors() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "We chose REST".into(),
+                importance: 0.9,
+            },
+        )
+        .unwrap();
+
+        // No embeddings stored — should fall back to text-only
+        let query = vec![0.0f32; 1024];
+        let results = retrieve_memories_semantic(&conn, &query, &["pm"], 5, &config).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].content, "We chose REST");
+    }
+
+    #[test]
+    fn semantic_retrieval_uses_vectors() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        let id1 = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "REST API chosen".into(),
+                importance: 0.9,
+            },
+        )
+        .unwrap();
+
+        let id2 = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Context,
+                content: "Database is Postgres".into(),
+                importance: 0.5,
+            },
+        )
+        .unwrap();
+
+        // Store embeddings: id1 → [1,0,...], id2 → [0,1,...]
+        let mut emb1 = vec![0.0f32; 1024];
+        emb1[0] = 1.0;
+        let mut emb2 = vec![0.0f32; 1024];
+        emb2[1] = 1.0;
+        team_db::memories::insert_embedding(&conn, id1, &emb1).unwrap();
+        team_db::memories::insert_embedding(&conn, id2, &emb2).unwrap();
+
+        // Query close to emb1
+        let mut query = vec![0.0f32; 1024];
+        query[0] = 0.9;
+        query[1] = 0.1;
+
+        let results = retrieve_memories_semantic(&conn, &query, &["pm"], 2, &config).unwrap();
+        assert_eq!(results.len(), 2);
+        // First result should be the one closest to the query vector
+        assert_eq!(results[0].content, "REST API chosen");
+        // Semantic result should have real similarity, not the 0.5 default
+        assert!(results[0].similarity > 0.5);
+    }
+
+    #[test]
+    fn semantic_retrieval_filters_by_agent_role() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        let id1 = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "PM memory".into(),
+                importance: 0.8,
+            },
+        )
+        .unwrap();
+
+        let id2 = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "architect".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "Architect memory".into(),
+                importance: 0.8,
+            },
+        )
+        .unwrap();
+
+        let emb = vec![1.0f32; 1024];
+        team_db::memories::insert_embedding(&conn, id1, &emb).unwrap();
+        team_db::memories::insert_embedding(&conn, id2, &emb).unwrap();
+
+        let results = retrieve_memories_semantic(&conn, &emb, &["pm"], 10, &config).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].content, "PM memory");
+    }
+
+    #[test]
+    fn semantic_retrieval_supplements_with_text_only() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        // Store 3 memories but only embed 1
+        let id1 = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "Embedded memory".into(),
+                importance: 0.9,
+            },
+        )
+        .unwrap();
+
+        store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Context,
+                content: "Unembedded memory".into(),
+                importance: 0.7,
+            },
+        )
+        .unwrap();
+
+        let emb = vec![1.0f32; 1024];
+        team_db::memories::insert_embedding(&conn, id1, &emb).unwrap();
+
+        // Request more than what KNN can return for this role
+        let results = retrieve_memories_semantic(&conn, &emb, &["pm"], 5, &config).unwrap();
+        // Should get both: the embedded one via KNN + the unembedded one via text-only supplement
+        assert_eq!(results.len(), 2);
     }
 }
