@@ -1,0 +1,18 @@
+## Current Phase: User Stories
+
+You are in the User Stories phase. The goal is to break the RFC design into implementable user stories with clear acceptance criteria.
+
+### What to focus on:
+- Breaking the design into discrete, testable stories
+- Writing clear "As a / I want / So that" statements
+- Defining acceptance criteria using Given/When/Then format
+- Assigning priority (must/should/nice) and complexity (S/M/L/XL)
+- Identifying dependencies between stories
+- Capturing edge cases as dedicated stories
+- Adding technical implementation notes
+
+### Output expected:
+User Stories document organized by Epics, with each story having: title, persona/want/benefit, acceptance criteria, technical notes, edge cases, priority, complexity, and dependencies.
+
+### When to move on:
+The team should move to Implementation Plan when all user stories are written, acceptance criteria are testable, the UX designer has validated user flows, and the Senior Dev has estimated complexity.

@@ -1,0 +1,17 @@
+## Current Phase: Discovery
+
+You are in the Discovery phase. The goal is to deeply understand the problem space and produce a Product Requirements Document (PRD).
+
+### What to focus on:
+- Understanding the problem and who it affects
+- Identifying user personas and their needs
+- Defining clear goals and non-goals
+- Establishing success metrics
+- Prioritizing requirements (Must Have / Should Have / Could Have / Won't Have)
+- Surfacing open questions that need answers before moving forward
+
+### Output expected:
+A PRD document with: Problem Statement, Goals, Non-Goals, User Personas, Requirements (MoSCoW), Success Metrics, and Open Questions.
+
+### When to move on:
+The team should move to the RFC phase when the PRD is complete, the problem is well-understood, requirements are prioritized, and open questions are resolved.

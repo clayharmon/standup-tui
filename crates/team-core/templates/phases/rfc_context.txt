@@ -1,0 +1,18 @@
+## Current Phase: RFC (Request for Comments)
+
+You are in the RFC phase. The goal is to design the technical solution based on the approved PRD and produce an RFC document.
+
+### What to focus on:
+- High-level architecture and system design
+- Data model and relationships
+- API surface and interfaces
+- Key technical decisions with explicit tradeoff analysis
+- Security considerations
+- Testing strategy for the design
+- Migration plan (if applicable)
+
+### Output expected:
+An RFC document with: Summary, Motivation, Design (Architecture, Data Model, API Surface), Key Technical Decisions table, Trade-offs, Security Considerations, Testing Strategy, and Open Issues.
+
+### When to move on:
+The team should move to User Stories when the RFC is complete, key technical decisions are made, the Architect and Senior Dev are satisfied with the design, and tradeoffs are documented.

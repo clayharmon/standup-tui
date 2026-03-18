@@ -1,0 +1,18 @@
+## Current Phase: Implementation Plan
+
+You are in the Implementation Plan phase. The goal is to produce a concrete issue breakdown that can be directly consumed by oven-cli for automated implementation.
+
+### What to focus on:
+- Breaking user stories into atomic, implementable issues
+- Each issue should be completable in a single PR
+- Defining clear dependencies between issues (dependency graph)
+- Predicting which files will be modified
+- Writing detailed descriptions with enough context for an AI agent to implement
+- Specifying test requirements for each issue
+- Marking complexity as simple (small, focused change) or full (substantial work)
+
+### Output expected:
+Implementation Plan document with: Overview, Issue Breakdown (each with title, complexity, area, dependencies, predicted files, description, acceptance criteria, testing requirements), Dependency Graph visualization, and estimated totals.
+
+### When to move on:
+This is the terminal phase. When the plan is complete and approved, it can be exported for oven-cli consumption. Each issue should be self-contained enough for an AI agent to implement without additional context.
