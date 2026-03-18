@@ -11,12 +11,12 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 ### Completed
 
 #### Phase 0: Scaffold (commit `a89b824`)
-- Cargo workspace with 4 crates: `team-db`, `team-api`, `team-core`, `team-tui`
+- Cargo workspace with 4 crates: `standup-db`, `standup-api`, `standup-core`, `standup-tui`
 - `rustfmt.toml`, `deny.toml`, `justfile`, `CLAUDE.md` mirroring oven-cli conventions
 - Workspace lint config: `unsafe_code = "forbid"`, clippy pedantic+nursery
 
 #### Phase 1: Database Layer (commit `74264f8`)
-- 3 SQL migrations in `crates/team-db/migrations/`
+- 3 SQL migrations in `crates/standup-db/migrations/`
   - `001_core.sql`: sessions, messages, artifacts, agent_sessions
   - `002_memory_vectors.sql`: memories table (vector table deferred until sqlite-vec integration)
   - `003_cost_tracking.sql`: cost_log
@@ -48,7 +48,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 - Per-agent namespacing + `shared` namespace for cross-agent memories
 - **19 tests**
 
-**Note on sqlite-vec**: Vector search is not yet integrated. Migration 002 creates the `memories` text table only. When adding vector search, add `sqlite-vec` crate dep to `team-db`, register with `sqlite3_auto_extension` (`#[allow(unsafe_code)]`), and add a migration for `memory_vectors USING vec0`.
+**Note on sqlite-vec**: Vector search is not yet integrated. Migration 002 creates the `memories` text table only. When adding vector search, add `sqlite-vec` crate dep to `standup-db`, register with `sqlite3_auto_extension` (`#[allow(unsafe_code)]`), and add a migration for `memory_vectors USING vec0`.
 
 #### Phase 5: Orchestrator & Phases (commit `62f9d1a`)
 - `orchestrator/mod.rs`: `RoutingDecision` struct, `SpeakingOrder` enum (Parallel/Sequential), speaker role parsing
@@ -116,12 +116,12 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 #### Autonomous Heartbeat & Work Item Tree
 - Migration 005: `work_items` table with parent-child tree structure, `artifacts.work_item_id` FK
-- `team-db/work_items.rs`: CRUD for work items (create, get, list, children, status/phase updates, count_by_status)
-- `team-core/orchestrator/actions.rs`: `PmAction` enum (Discuss, DraftArtifact, ReviseArtifact, ApproveAndAdvance, CreateWorkItems, AskUser, SessionComplete) with serde tagged parsing + fallback
-- `team-core/work_items.rs`: business logic (create_work_items, activate_next, complete_work_item, all_complete, summary_for_prompt)
-- `team-core/orchestrator/steering.rs`: steering prompt builder (full session state + available actions)
-- `team-core/orchestrator/drafting.rs`: artifact drafting prompts (PRD, RFC, user stories, impl plan) with parent artifact context
-- `team-tui/backend/heartbeat.rs`: turn-based heartbeat loop — PM evaluates state, decides action, executes, signals next beat
+- `standup-db/work_items.rs`: CRUD for work items (create, get, list, children, status/phase updates, count_by_status)
+- `standup-core/orchestrator/actions.rs`: `PmAction` enum (Discuss, DraftArtifact, ReviseArtifact, ApproveAndAdvance, CreateWorkItems, AskUser, SessionComplete) with serde tagged parsing + fallback
+- `standup-core/work_items.rs`: business logic (create_work_items, activate_next, complete_work_item, all_complete, summary_for_prompt)
+- `standup-core/orchestrator/steering.rs`: steering prompt builder (full session state + available actions)
+- `standup-core/orchestrator/drafting.rs`: artifact drafting prompts (PRD, RFC, user stories, impl plan) with parent artifact context
+- `standup-tui/backend/heartbeat.rs`: turn-based heartbeat loop — PM evaluates state, decides action, executes, signals next beat
 - Autopilot state: auto-enables on session start, `/auto` toggle, `/pause`, user interjection buffering, 200-beat safety limit
 - **54 new tests** (245 total)
 
@@ -155,8 +155,8 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 | Agent orchestration | PM routes via Haiku | Cheap routing decision, not all 6 respond every time |
 | Cost tiers | Sonnet for PM/UX/Architect/Sr, Haiku for Juniors | Juniors ask questions (simple), seniors reason deeply |
 | Prompt templates | askama (compile-time) | Type-safe, catches template errors at compile time |
-| Config | TOML at ~/.config/team/config.toml | Matches oven-cli pattern |
-| Data storage | ~/.local/share/team/team.db | XDG convention via `dirs` crate |
+| Config | TOML at ~/.config/standup/config.toml | Matches oven-cli pattern |
+| Data storage | ~/.local/share/team/standup.db | XDG convention via `dirs` crate |
 | Testing | mockall + proptest + rstest + wiremock | Same stack as oven-cli, 85% coverage target |
 
 ## Commit Convention

@@ -1,4 +1,4 @@
-# Team
+# Standup
 
 A Rust TUI that simulates a 6-person AI dev team. Each team member is a Claude agent with persistent vector-DB memory. The team collaborates to produce PRDs, RFCs, User Stories, and Implementation Plans that feed into [oven-cli](~/dev/oven-cli) for execution.
 
@@ -7,17 +7,17 @@ A Rust TUI that simulates a 6-person AI dev team. Each team member is a Claude a
 ## Architecture
 
 Cargo workspace with 4 crates:
-- `team-db` - SQLite + sqlite-vec database layer
-- `team-api` - Claude and Voyage AI HTTP clients (streaming SSE, embeddings, rate limiting)
-- `team-core` - Domain logic: agents, memory, phases, orchestration, config, askama templates
-- `team-tui` - Ratatui TUI application (binary crate, binary name: `team`)
+- `standup-db` - SQLite + sqlite-vec database layer
+- `standup-api` - Claude and Voyage AI HTTP clients (streaming SSE, embeddings, rate limiting)
+- `standup-core` - Domain logic: agents, memory, phases, orchestration, config, askama templates
+- `standup-tui` - Ratatui TUI application (binary crate, binary name: `standup`)
 
-Dependency graph: `team-tui -> team-core -> {team-db, team-api}`
+Dependency graph: `standup-tui -> standup-core -> {standup-db, standup-api}`
 
 ## Project structure
 ```
 crates/
-  team-db/
+  standup-db/
     src/lib.rs                  open(), configure(), MIGRATIONS (LazyLock)
     src/sessions.rs             Session CRUD
     src/messages.rs             Message insert/query (by session, recent, count)
@@ -26,13 +26,13 @@ crates/
     src/agent_state.rs          Agent session upsert (ON CONFLICT DO UPDATE)
     src/cost_log.rs             Cost tracking insert, sum by session/agent
     migrations/                 001_core.sql, 002_memory_vectors.sql, 003_cost_tracking.sql
-  team-api/
+  standup-api/
     src/client.rs               ClaudeClient trait + RealClaudeClient (reqwest + async-stream SSE)
     src/streaming.rs            SSE event parser (message_start, content_block_delta, etc.)
     src/embeddings.rs           VoyageClient trait + RealVoyageClient
     src/rate_limit.rs           with_retry() exponential backoff, estimate_tokens()
     src/types.rs                ApiMessage, CostInfo, MessagesRequest, EmbeddingRequest/Response
-  team-core/
+  standup-core/
     src/agents/mod.rs           AgentRole enum (6 members), expertise, model tiers, mention names
     src/agents/prompts.rs       build_system_prompt() via askama, phase_context()
     src/ceo/mod.rs              CEO meta-agent module
@@ -43,7 +43,7 @@ crates/
     templates/agents/           6 system prompt templates (pm, ux, architect, senior_dev, jr1, jr2)
     templates/ceo/              CEO system prompt template
     templates/phases/           4 phase context templates (discovery, rfc, user_stories, impl_plan)
-  team-tui/
+  standup-tui/
     src/main.rs                 Entry point, terminal setup, event loop, panic hook
     src/app.rs                  App state, FocusPanel, SpriteState, ChatMessage, ArtifactTab
     src/event.rs                AppEvent enum (key, agent stream, phase, artifact events)
@@ -78,12 +78,12 @@ tests/
 
 ## CEO Agent
 
-Meta-agent that generates strategic product ideas. Not part of the 6-person team — runs separately via `team ceo` CLI subcommand.
+Meta-agent that generates strategic product ideas. Not part of the 6-person team — runs separately via `standup ceo` CLI subcommand.
 
 - **Model**: Sonnet
 - **DB memory key**: `"ceo"` (plain string, not an `AgentRole` variant)
 - **Tools**: Read, Glob, Grep, WebSearch, WebFetch, Write, Bash
-- **Output**: Numbered idea files in `.team/ideas/NNN-slug.md` with `+++` TOML frontmatter
+- **Output**: Numbered idea files in `.standup/ideas/NNN-slug.md` with `+++` TOML frontmatter
 - **Streaming**: Parses `stream-json` line by line, prints text and tool indicators to stdout
 
 ## Phases
@@ -108,7 +108,7 @@ group_imports = "StdExternalCrate"
 ## Linting
 
 Run `cargo clippy --all-targets --all-features -- -D warnings`. Configured in workspace `Cargo.toml`:
-- `unsafe_code = "forbid"` (one exception: `sqlite3_auto_extension` call in team-db for sqlite-vec)
+- `unsafe_code = "forbid"` (one exception: `sqlite3_auto_extension` call in standup-db for sqlite-vec)
 - All clippy warnings denied
 - Pedantic + nursery warnings enabled
 - Allowed: `module_name_repetitions`, `must_use_candidate`, `missing_errors_doc`, `missing_panics_doc`
@@ -123,20 +123,20 @@ Run `cargo clippy --all-targets --all-features -- -D warnings`. Configured in wo
 - No unnecessary abstractions, no over-engineering.
 - Traits for all external dependencies (`ClaudeClient`, `VoyageClient`) to enable mocking.
 - `const fn` wherever clippy suggests it.
-- Agent prompt templates use askama (compile-time). Templates live in `crates/team-core/templates/`.
+- Agent prompt templates use askama (compile-time). Templates live in `crates/standup-core/templates/`.
 
 ## Database conventions
 
-SQLite at `~/.local/share/team/team.db`. Pragmas on every connection:
+SQLite at `~/.local/share/standup/standup.db`. Pragmas on every connection:
 ```rust
 conn.pragma_update(None, "journal_mode", "WAL")?;
 conn.pragma_update(None, "synchronous", "NORMAL")?;
 conn.pragma_update(None, "busy_timeout", "5000")?;
 conn.pragma_update(None, "foreign_keys", "ON")?;
 ```
-Migrations via `rusqlite_migration` (`LazyLock<Migrations>` in `team-db/src/lib.rs`).
+Migrations via `rusqlite_migration` (`LazyLock<Migrations>` in `standup-db/src/lib.rs`).
 Async sharing via `Arc<tokio::sync::Mutex<Connection>>`.
-In-memory DB for tests: `team_db::open_in_memory()`.
+In-memory DB for tests: `standup_db::open_in_memory()`.
 
 ## Testing
 
@@ -185,8 +185,8 @@ Format: `type(scope): description`
 
 ## Config
 
-Location: `~/.config/team/config.toml`. Env var overrides: `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`.
-See `crates/team-core/src/config/mod.rs` for the full `Config` struct with defaults and validation.
+Location: `~/.config/standup/config.toml`. Env var overrides: `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`.
+See `crates/standup-core/src/config/mod.rs` for the full `Config` struct with defaults and validation.
 
 ## Sibling project: oven-cli
 
