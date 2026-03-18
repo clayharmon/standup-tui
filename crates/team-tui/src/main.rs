@@ -72,10 +72,12 @@ async fn main() -> anyhow::Result<()> {
     // Run the app
     let mut app = App::new(sprite_theme);
 
-    // Auto-start a session
-    backend::session_manager::start_session(&db, &mut app, "New planning session")
-        .await
-        .context("starting initial session")?;
+    // Show welcome message — session starts on first user message
+    app.push_message(
+        "System",
+        "Welcome! Type your project goal to start a planning session.",
+        false,
+    );
 
     let result = run_app(&mut terminal, &mut app, &db, event_tx, event_rx).await;
 
@@ -124,6 +126,21 @@ async fn run_app(
                                             handle_action(app);
                                         }
                                         None => {
+                                            // Auto-start session on first message
+                                            if app.session_id.is_none() {
+                                                let goal = truncate_goal(&text);
+                                                if let Err(e) =
+                                                    backend::session_manager::start_session(
+                                                        db, app, &goal,
+                                                    )
+                                                    .await
+                                                {
+                                                    app.status_message =
+                                                        Some(format!("Error: {e}"));
+                                                    continue;
+                                                }
+                                            }
+
                                             if let Some(sid) = app.session_id.clone() {
                                                 app.push_message("You", &text, true);
                                                 app.status_message =
@@ -138,9 +155,6 @@ async fn run_app(
                                                         mentions,
                                                     ),
                                                 );
-                                            } else {
-                                                app.status_message =
-                                                    Some("No active session".into());
                                             }
                                         }
                                     }
@@ -210,6 +224,16 @@ fn handle_app_event(app: &mut App, event: AppEvent) {
 
 fn handle_action(app: &mut App) {
     app.status_message = Some("Command received".into());
+}
+
+/// Truncate user's first message to use as a session goal.
+fn truncate_goal(text: &str) -> String {
+    let first_line = text.lines().next().unwrap_or(text);
+    if first_line.len() <= 80 {
+        first_line.to_string()
+    } else {
+        format!("{}...", &first_line[..77])
+    }
 }
 
 /// Compute the sprite theme for today. Reads/writes a seed file in the data dir.
