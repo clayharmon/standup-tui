@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**87 tests passing, 0 clippy warnings, 4 commits on main.**
+**152 tests passing, 0 clippy warnings, 8 commits on main.**
 
 ### Completed
 
@@ -41,53 +41,41 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 - 4 phase context templates in `templates/phases/`
 - **32 tests**
 
+#### Phase 4: Memory System (commit `cffdeaa`)
+- `memory/types.rs`: `MemoryType` enum (Decision, Preference, Context, Summary, Insight), `ScoredMemory`, `NewMemoryParams`, `MemoryQuery`
+- `memory/retrieval.rs`: hybrid scoring (`score = 0.6 * cosine + 0.2 * recency + 0.2 * importance`), `rank_memories` top-k, `recency_score` with exponential decay
+- `memory/mod.rs`: `store_memory`, `retrieve_memories_text_only` (text-only path without vector search), `memories_to_prompt` conversion, `parse_days_since`
+- Per-agent namespacing + `shared` namespace for cross-agent memories
+- **19 tests**
+
+**Note on sqlite-vec**: Vector search is not yet integrated. Migration 002 creates the `memories` text table only. When adding vector search, add `sqlite-vec` crate dep to `team-db`, register with `sqlite3_auto_extension` (`#[allow(unsafe_code)]`), and add a migration for `memory_vectors USING vec0`.
+
+#### Phase 5: Orchestrator & Phases (commit `62f9d1a`)
+- `orchestrator/mod.rs`: `RoutingDecision` struct, `SpeakingOrder` enum (Parallel/Sequential), speaker role parsing
+- `orchestrator/routing.rs`: askama routing prompt template, `build_routing_prompt`, `parse_routing_response` (handles JSON in code blocks), `merge_forced_speakers` for @mentions, `extract_json` helper
+- `session/mod.rs`: `create_session` (UUID), `advance_phase` (validates required artifact is approved), `complete_session`, `abandon_session`, `current_phase`
+- `artifacts/mod.rs`: `create_artifact`, `revise_artifact`, `approve_artifact`, `artifacts_for_prompt` (deduplicates to latest version per type)
+- `artifacts/export.rs`: `export_session_artifacts` to markdown files
+- Routing prompt template at `templates/orchestrator/routing_prompt.txt`
+- **26 tests**
+
+#### Phase 6: TUI Foundation (commit `05d323d`)
+- `main.rs`: terminal setup (raw mode, alternate screen), panic hook that restores terminal, event loop with `crossterm::event::poll` + 100ms tick
+- `event.rs`: `AppEvent` enum — Key, Resize, AnimationTick, AgentStreamStart/Chunk/End/Error, RoutingDecision, PhaseTransition, ArtifactUpdated
+- `app.rs`: `App` struct (full TUI state), `FocusPanel`, `SpriteState` (Idle/Thinking/Speaking), `ChatMessage`, `StreamingMessage`, `ArtifactTab` with cycling. Methods: `push_message`, `start_streaming`, `append_stream_chunk`, `finish_streaming`, `tick_animation`
+- `ui/mod.rs`: root layout — vertical: top bar (5 rows) | content (min 8) | input (3 rows) | status (1 row). Content: horizontal 40%/60% split
+- `ui/top_bar.rs`: 6 agent boxes with colored borders (idle=gray, thinking=yellow, speaking=green), ASCII sprite chars with bounce animation
+- `ui/chat_panel.rs`: scrollable messages with role-colored labels, streaming cursor indicator, auto-scroll
+- `ui/artifact_panel.rs`: tabbed viewer (PRD|RFC|Stories|Plan) with highlight, scrollable content
+- `ui/input_bar.rs`: text input with visible cursor, @mention autocomplete popup overlay, mention badges
+- `ui/status_bar.rs`: phase breadcrumb (Discovery > RFC > Stories > Plan) with current highlighted, cost display
+- `handlers/input.rs`: full key handling — typing, backspace, cursor movement, Enter (submit), Tab (panel focus), Ctrl+C (quit), @ (autocomplete trigger), autocomplete navigation (Up/Down/Enter/Esc)
+- `handlers/navigation.rs`: j/k scroll, h/l artifact tab switching
+- **20 tests**
+
 ---
 
 ### Remaining Phases
-
-#### Phase 4: Core Memory System
-Location: `crates/team-core/src/memory/`
-
-Build the memory creation, embedding, storage, and retrieval pipeline.
-
-- `memory/types.rs`: `MemoryEntry`, `MemoryQuery`, `MemoryResult` structs
-- `memory/embeddings.rs`: text → embedding via `VoyageClient` trait
-- `memory/retrieval.rs`: hybrid scoring (0.6 cosine similarity + 0.2 recency + 0.2 importance), top-k retrieval from sqlite-vec KNN → join with metadata → score → return top-8
-- `memory/mod.rs`: `MemoryManager` orchestrating the pipeline
-- Memory extraction: after each agent response, background Haiku call extracts decisions/preferences/insights → embed → store
-- Memory types: `decision`, `preference`, `context`, `summary`, `insight`
-- Per-agent namespacing via `agent_role` field + special `shared` namespace
-
-**Note on sqlite-vec**: Migration 002 currently creates the `memories` text table only. The `memory_vectors USING vec0` virtual table requires the sqlite-vec extension. When implementing this phase, add the `sqlite-vec` crate dependency to `team-db`, register the extension with `sqlite3_auto_extension` (the one allowed `#[allow(unsafe_code)]`), and add a migration for the virtual table.
-
-#### Phase 5: Orchestrator & Phases
-Location: `crates/team-core/src/orchestrator/`, `crates/team-core/src/artifacts/`, `crates/team-core/src/session/`
-
-- `orchestrator/mod.rs`: PM routing engine — receives user message, calls PM via Haiku for routing decision
-- `orchestrator/routing.rs`: topic analysis, agent relevance scoring. Routing prompt template at `templates/orchestrator/routing_prompt.txt`
-- PM returns structured JSON: `{ speakers: ["architect", "ux"], order: "parallel"|"sequential", pm_commentary: "..." }`
-- `@mention` forces agent inclusion in routing
-- `artifacts/mod.rs`: `ArtifactStore` — create, revise, approve, export
-- `artifacts/export.rs`: markdown export for oven-cli consumption (`.oven/issues/NNN-title.md` with YAML frontmatter)
-- `session/mod.rs`: session lifecycle (create → active → completed/abandoned)
-- `session/state.rs`: session state machine, phase transition logic with prerequisite artifact checks
-- Conversation summary template at `templates/orchestrator/summary_prompt.txt`
-
-#### Phase 6: TUI Foundation
-Location: `crates/team-tui/src/`
-
-- `main.rs`: terminal setup (`crossterm::terminal::enable_raw_mode`, alternate screen), tokio runtime, panic handler that restores terminal
-- `event.rs`: `EventLoop` with `AppEvent` enum — Key, Resize, Mouse, AnimationTick, AgentStreamStart/Chunk/End/Error, RoutingDecision, PhaseTransition, ArtifactUpdated, MemoryStored. Multi-producer single-consumer via `tokio::sync::mpsc`
-- `app.rs`: `App` struct holding all TUI state
-- `ui/mod.rs`: root layout — vertical split: top bar (7 rows) / main content (min 10) / input bar (3 rows). Main content: horizontal split artifacts (40%) / chat (60%)
-- `ui/top_bar.rs`: 6 agent name boxes (placeholder, sprites come in Phase 7)
-- `ui/chat_panel.rs`: scrollable message list with role-colored labels
-- `ui/artifact_panel.rs`: tabbed viewer (PRD|RFC|Stories|Plan), scrollable content
-- `ui/input_bar.rs`: text input with cursor
-- `ui/status_bar.rs`: phase breadcrumb + cost display
-- `handlers/input.rs`: key handling (type, backspace, enter, quit, tab for panel focus)
-- `handlers/navigation.rs`: j/k scroll, tab panel switching
-- Main loop: `terminal.draw()` → `tokio::select!` on event_rx vs 100ms animation timeout → handle event → check quit
 
 #### Phase 7: TUI Sprites & Animation
 Location: `crates/team-tui/src/sprites/`, `crates/team-tui/src/widgets/`
