@@ -95,7 +95,7 @@ impl Default for MemoryConfig {
 
 impl Default for ExportConfig {
     fn default() -> Self {
-        Self { output_dir: "./team-output".to_string(), format: "markdown".to_string() }
+        Self { output_dir: ".team/exports".to_string(), format: "markdown".to_string() }
     }
 }
 
@@ -173,12 +173,44 @@ impl Config {
         self.model_override(role).unwrap_or_else(|| role.model())
     }
 
-    /// Get the database path.
+    /// Get the per-repo `.team/` directory, creating it if needed.
+    ///
+    /// Walks up from the current directory looking for an existing `.team/` dir.
+    /// If none found, creates `.team/` in the current directory.
+    pub fn project_dir() -> anyhow::Result<std::path::PathBuf> {
+        let cwd = std::env::current_dir().context("getting current directory")?;
+
+        // Walk up looking for existing .team/
+        let mut dir = cwd.as_path();
+        loop {
+            let candidate = dir.join(".team");
+            if candidate.is_dir() {
+                return Ok(candidate);
+            }
+            match dir.parent() {
+                Some(parent) => dir = parent,
+                None => break,
+            }
+        }
+
+        // Not found — create in cwd
+        let project = cwd.join(".team");
+        std::fs::create_dir_all(&project).context("creating .team directory")?;
+        Ok(project)
+    }
+
+    /// Get the database path (`.team/team.db` in the project root).
     pub fn db_path() -> anyhow::Result<std::path::PathBuf> {
-        let data_dir = dirs::data_local_dir().context("could not determine data directory")?;
-        let dir = data_dir.join("team");
-        std::fs::create_dir_all(&dir).context("creating data directory")?;
+        let dir = Self::project_dir()?;
         Ok(dir.join("team.db"))
+    }
+
+    /// Get the exports directory (`.team/exports/` in the project root).
+    pub fn exports_dir() -> anyhow::Result<std::path::PathBuf> {
+        let dir = Self::project_dir()?;
+        let exports = dir.join("exports");
+        std::fs::create_dir_all(&exports).context("creating exports directory")?;
+        Ok(exports)
     }
 }
 

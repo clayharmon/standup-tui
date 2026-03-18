@@ -45,8 +45,8 @@ async fn main() -> anyhow::Result<()> {
         original_hook(info);
     }));
 
-    // Open database (in-memory for now until config is wired)
-    let db = backend::open_db_in_memory().context("opening database")?;
+    // Open per-repo database at .team/team.db
+    let db = backend::open_db().context("opening database")?;
 
     // Create event channel for async agent streaming
     let (event_tx, event_rx) = mpsc::unbounded_channel::<AppEvent>();

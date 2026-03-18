@@ -2,6 +2,6 @@
 Cargo.lock
 lcov.info
 .env
-*.db
-*.db-wal
-*.db-shm
+
+# Per-repo team data (created by `team` CLI)
+.team/
