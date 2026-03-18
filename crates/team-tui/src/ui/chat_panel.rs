@@ -70,6 +70,8 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
     // Add padding at the bottom so last message isn't flush against input bar
     lines.push(Line::from(""));
+    lines.push(Line::from(""));
+    lines.push(Line::from(""));
 
     // Count visual lines after wrapping to auto-scroll correctly
     let inner_width = inner.width as usize;
