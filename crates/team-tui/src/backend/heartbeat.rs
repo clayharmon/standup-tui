@@ -95,6 +95,7 @@ async fn run_heartbeat_inner(
             role: AgentRole::Pm,
             prompt: steering_prompt,
             working_dir: working_dir.clone(),
+            model_override: Some("haiku"),
         },
     )
     .await
@@ -137,7 +138,7 @@ async fn run_heartbeat_inner(
             });
 
             // Invoke each speaker
-            let voyage = super::create_voyage_client();
+            let embedder = super::embedder::create_embedder();
             let roles: Vec<AgentRole> =
                 speakers.iter().filter_map(|s| AgentRole::from_db_key(s)).collect();
             for role in roles {
@@ -154,7 +155,7 @@ async fn run_heartbeat_inner(
                     &commentary_text,
                     &recent,
                     &working_dir,
-                    voyage.as_ref(),
+                    embedder.as_ref(),
                 )
                 .await
                 {
@@ -199,7 +200,12 @@ async fn run_heartbeat_inner(
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
             let result = team_core::orchestrator::invoke::invoke_agent(
                 &runner,
-                &AgentInvocation { role, prompt: draft_prompt, working_dir: working_dir.clone() },
+                &AgentInvocation {
+                    role,
+                    prompt: draft_prompt,
+                    working_dir: working_dir.clone(),
+                    model_override: None,
+                },
             )
             .await
             .context("drafting agent call")?;
@@ -301,6 +307,7 @@ async fn run_heartbeat_inner(
                     role,
                     prompt: revision_prompt,
                     working_dir: working_dir.clone(),
+                    model_override: None,
                 },
             )
             .await

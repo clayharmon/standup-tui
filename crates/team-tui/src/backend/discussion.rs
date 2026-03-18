@@ -1,10 +1,7 @@
 use std::{fmt::Write, path::Path};
 
 use anyhow::Context;
-use team_api::{
-    embeddings::{EmbedInputType, RealVoyageClient, VoyageClient},
-    types::CostInfo,
-};
+use team_api::types::CostInfo;
 use team_core::{
     agents::{AgentRole, prompts},
     config::MemoryConfig,
@@ -19,6 +16,7 @@ use tokio::sync::mpsc;
 
 use super::{
     DbConn,
+    embedder::LocalEmbedder,
     session_manager::{self, AgentMessageParams},
 };
 use crate::event::AppEvent;
@@ -80,6 +78,7 @@ async fn run_discussion_inner(
             role: AgentRole::Pm,
             prompt: routing_prompt,
             working_dir: working_dir.clone(),
+            model_override: None,
         },
     )
     .await
@@ -126,7 +125,7 @@ async fn run_discussion_inner(
     }
 
     // 6. Invoke each selected speaker
-    let voyage = super::create_voyage_client();
+    let embedder = super::embedder::create_embedder();
     let speakers = decision.speaker_roles();
     tracing::info!(?speakers, "invoking speakers");
     for role in speakers {
@@ -144,7 +143,7 @@ async fn run_discussion_inner(
             user_message,
             &recent,
             &working_dir,
-            voyage.as_ref(),
+            embedder.as_ref(),
         )
         .await
         {
@@ -169,11 +168,11 @@ pub async fn invoke_speaker(
     user_message: &str,
     recent: &[RecentMessage],
     working_dir: &Path,
-    voyage: Option<&RealVoyageClient>,
+    embedder: Option<&LocalEmbedder>,
 ) -> anyhow::Result<()> {
     // Embed query for semantic retrieval (async, no DB lock needed)
-    let query_embedding = if let Some(v) = voyage {
-        match v.embed(&[user_message.to_string()], EmbedInputType::Query).await {
+    let query_embedding = if let Some(e) = embedder {
+        match e.embed(&[user_message.to_string()]).await {
             Ok(embs) => embs.into_iter().next(),
             Err(e) => {
                 tracing::warn!("query embedding failed, falling back to text-only: {e:#}");
@@ -231,7 +230,12 @@ pub async fn invoke_speaker(
     // Invoke claude CLI
     let result = team_core::orchestrator::invoke::invoke_agent(
         runner,
-        &AgentInvocation { role, prompt: full_prompt, working_dir: working_dir.to_path_buf() },
+        &AgentInvocation {
+            role,
+            prompt: full_prompt,
+            working_dir: working_dir.to_path_buf(),
+            model_override: None,
+        },
     )
     .await
     .context("invoking agent")?;
@@ -270,7 +274,7 @@ pub async fn invoke_speaker(
     extract_and_store_memories(
         db,
         runner,
-        voyage,
+        embedder,
         session_id,
         role,
         user_message,
@@ -290,7 +294,7 @@ pub async fn invoke_speaker(
 async fn extract_and_store_memories(
     db: &DbConn,
     runner: &RealCommandRunner,
-    voyage: Option<&RealVoyageClient>,
+    embedder: Option<&LocalEmbedder>,
     session_id: &str,
     role: AgentRole,
     user_message: &str,
@@ -325,8 +329,8 @@ async fn extract_and_store_memories(
 
     // 2. Batch-embed all extracted memory contents
     let contents: Vec<String> = new_memories.iter().map(|m| m.content.clone()).collect();
-    let embeddings = if let Some(v) = voyage {
-        match v.embed(&contents, EmbedInputType::Document).await {
+    let embeddings = if let Some(e) = embedder {
+        match e.embed(&contents).await {
             Ok(embs) => Some(embs),
             Err(e) => {
                 tracing::warn!("batch embedding failed: {e:#}");

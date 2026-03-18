@@ -48,6 +48,9 @@ crossterm = "0.28"
 # Templates
 askama = "0.14"
 
+# Local embeddings
+fastembed = "5"
+
 # Config
 toml = "0.8"
 dirs = "6"
