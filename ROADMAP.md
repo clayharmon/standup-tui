@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**152 tests passing, 0 clippy warnings, 8 commits on main.**
+**160 tests passing, 0 clippy warnings, 10 commits on main.**
 
 ### Completed
 
@@ -77,15 +77,15 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ### Remaining Phases
 
-#### Phase 7: TUI Sprites & Animation
-Location: `crates/team-tui/src/sprites/`, `crates/team-tui/src/widgets/`
+#### Phase 7: TUI Sprites & Animation (commit `3fa4282`)
+- `sprites/mod.rs`: `SpriteFrame` (Copy, &'static pixel rows), `SpriteSheet`, `HalfBlockCell` type alias, `render_halfblock()` — encodes 2 pixel rows per terminal row using ▀/▄ with fg/bg colors
+- `sprites/data.rs`: 6 distinct 6×6 pixel character designs with per-agent colors (PM=cyan, UX=magenta, Architect=blue, Sr=green, Jr1=yellow, Jr2=red). Each has 2-frame idle bounce animation (shifted down by 1 pixel row). Color aliases: N=None, C/M/B/G/Y/R/W/S for palette
+- `ui/top_bar.rs`: upgraded from ASCII chars to real half-block sprite rendering with centering, thinking dots overlay
+- **8 new tests** (sprite sheets, half-block rendering, data validation)
 
-- 6 character sprite designs: 8×10 pixel art, rendered via Unicode half-block characters (`▀▄`)
-  - PM: clipboard, UX: pencil/tablet, Architect: blueprint, Sr Dev: laptop, Jr1: coffee, Jr2: notebook
-- `sprites/data.rs`: hard-coded sprite frame data as const color arrays
-- `sprites/mod.rs`: `SpriteSheet`, `AgentSprite` with `AnimationState` (Idle/Thinking/Speaking)
-- `sprites/animation.rs`: frame selection, state transitions, 10 FPS tick
-- `widgets/agent_avatar.rs`: `StatefulWidget` rendering half-block pixel art
+---
+
+### Remaining Phases
 
 #### Phase 8: TUI Streaming & Integration
 Connect TUI to core logic.
