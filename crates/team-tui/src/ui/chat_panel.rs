@@ -68,10 +68,12 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         )));
     }
 
-    // Add padding at the bottom so last message isn't flush against input bar
-    lines.push(Line::from(""));
-    lines.push(Line::from(""));
-    lines.push(Line::from(""));
+    // Add padding at the bottom so the last message sits visibly above the input bar.
+    // We use half the visible height so new messages land near the middle of the panel.
+    let pad = (inner.height / 2).max(3);
+    for _ in 0..pad {
+        lines.push(Line::from(""));
+    }
 
     // Count visual lines after wrapping to auto-scroll correctly
     let inner_width = inner.width as usize;
