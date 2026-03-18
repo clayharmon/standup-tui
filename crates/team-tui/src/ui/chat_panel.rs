@@ -62,11 +62,20 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         )));
     }
 
-    // Auto-scroll: show the last N lines that fit
+    // Count visual lines after wrapping to auto-scroll correctly
+    let inner_width = inner.width as usize;
     #[allow(clippy::cast_possible_truncation)]
-    let total_lines = lines.len() as u16;
+    let visual_lines: u16 = lines
+        .iter()
+        .map(|line| {
+            let char_width: usize = line.spans.iter().map(|s| s.content.len()).sum();
+            let w = inner_width.max(1);
+            char_width.max(1).div_ceil(w) as u16
+        })
+        .sum();
     let visible = inner.height;
-    let scroll = total_lines.saturating_sub(visible);
+    let auto_bottom = visual_lines.saturating_sub(visible);
+    let scroll = auto_bottom.saturating_sub(app.chat_scroll);
 
     let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((scroll, 0));
     frame.render_widget(paragraph, inner);

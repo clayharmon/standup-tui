@@ -154,13 +154,14 @@ impl App {
         self.animation_frame = self.animation_frame.wrapping_add(1);
     }
 
-    /// Add a completed message to the chat.
+    /// Add a completed message to the chat. Resets scroll to auto-scroll to bottom.
     pub fn push_message(&mut self, role: &str, content: &str, is_user: bool) {
         self.messages.push(ChatMessage {
             role: role.to_string(),
             content: content.to_string(),
             is_user,
         });
+        self.chat_scroll = 0;
     }
 
     /// Start streaming a response from an agent.

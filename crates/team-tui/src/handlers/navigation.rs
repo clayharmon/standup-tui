@@ -25,8 +25,9 @@ pub fn handle_scroll(app: &mut App, key: KeyEvent) {
 
 const fn scroll_down(app: &mut App) {
     match app.focus {
+        // chat_scroll is offset from bottom, so "down" means closer to bottom
         FocusPanel::Chat => {
-            app.chat_scroll = app.chat_scroll.saturating_add(1);
+            app.chat_scroll = app.chat_scroll.saturating_sub(1);
         }
         FocusPanel::Artifacts => {
             app.artifact_scroll = app.artifact_scroll.saturating_add(1);
@@ -36,8 +37,9 @@ const fn scroll_down(app: &mut App) {
 
 const fn scroll_up(app: &mut App) {
     match app.focus {
+        // chat_scroll is offset from bottom, so "up" means further from bottom
         FocusPanel::Chat => {
-            app.chat_scroll = app.chat_scroll.saturating_sub(1);
+            app.chat_scroll = app.chat_scroll.saturating_add(1);
         }
         FocusPanel::Artifacts => {
             app.artifact_scroll = app.artifact_scroll.saturating_sub(1);
@@ -57,18 +59,20 @@ mod tests {
     }
 
     #[test]
-    fn scroll_chat_down_and_up() {
+    fn scroll_chat_up_and_down() {
         let mut app = App::new();
         app.focus = FocusPanel::Chat;
 
-        handle_scroll(&mut app, key(KeyCode::Char('j')));
+        // k (up) increases offset from bottom
+        handle_scroll(&mut app, key(KeyCode::Char('k')));
         assert_eq!(app.chat_scroll, 1);
 
-        handle_scroll(&mut app, key(KeyCode::Char('k')));
+        // j (down) decreases offset toward bottom
+        handle_scroll(&mut app, key(KeyCode::Char('j')));
         assert_eq!(app.chat_scroll, 0);
 
-        // Should not underflow
-        handle_scroll(&mut app, key(KeyCode::Char('k')));
+        // Should not underflow past bottom
+        handle_scroll(&mut app, key(KeyCode::Char('j')));
         assert_eq!(app.chat_scroll, 0);
     }
 

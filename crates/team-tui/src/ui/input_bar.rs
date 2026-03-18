@@ -3,11 +3,24 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
 use team_core::agents::AgentRole;
 
 use crate::app::App;
+
+const MAX_INPUT_LINES: u16 = 8;
+const BORDER_ROWS: u16 = 2;
+
+/// Calculate the height needed for the input bar based on content length.
+pub fn input_height(input_len: usize, area_width: u16) -> u16 {
+    let inner_width = area_width.saturating_sub(BORDER_ROWS).max(1) as usize;
+    // +1 accounts for the cursor block character at end of input
+    let char_count = input_len + 1;
+    #[allow(clippy::cast_possible_truncation)]
+    let lines = char_count.div_ceil(inner_width).min(MAX_INPUT_LINES as usize) as u16;
+    lines + BORDER_ROWS
+}
 
 /// Render the input bar with text input and optional autocomplete popup.
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
@@ -37,7 +50,13 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         Span::styled(after_cursor, Style::default().fg(Color::White)),
     ]);
 
-    let paragraph = Paragraph::new(line);
+    // Scroll to keep cursor visible when input exceeds max visible lines
+    let inner_width = inner.width as usize;
+    #[allow(clippy::cast_possible_truncation)]
+    let cursor_row = if inner_width > 0 { (app.cursor_pos / inner_width) as u16 } else { 0 };
+    let scroll = cursor_row.saturating_sub(inner.height - 1);
+
+    let paragraph = Paragraph::new(line).wrap(Wrap { trim: false }).scroll((scroll, 0));
     frame.render_widget(paragraph, inner);
 
     // Render mention badges

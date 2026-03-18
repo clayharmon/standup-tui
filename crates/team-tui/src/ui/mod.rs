@@ -1,6 +1,6 @@
 mod artifact_panel;
 mod chat_panel;
-mod input_bar;
+pub mod input_bar;
 mod status_bar;
 mod top_bar;
 
@@ -15,11 +15,13 @@ use crate::app::App;
 pub fn render(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
+    let input_h = input_bar::input_height(app.input.len(), area.width);
+
     // Main vertical layout: top bar | content | input bar | status bar
     let chunks = Layout::vertical([
         Constraint::Length(9), // agent avatars (12px tall sprites = 6 rows + border + title)
         Constraint::Min(8),    // main content
-        Constraint::Length(3), // input bar
+        Constraint::Length(input_h), // input bar (grows with text wrapping)
         Constraint::Length(1), // status bar
     ])
     .split(area);
