@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**191 tests passing, 0 clippy warnings, 19 commits on main. All core features implemented.**
+**191 tests passing, 0 clippy warnings, 21 commits on main. Full pipeline wired end-to-end.**
 
 ### Completed
 
@@ -104,27 +104,25 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ---
 
+#### Post-Phase 9: Agent Invocation Pipeline (commits `481babc`, `fd1e1e4`, `ca5920e`, `2eb007a`)
+- `orchestrator/stream.rs`: stream-json parser for claude CLI output (text extraction + cost/metadata)
+- `orchestrator/invoke.rs`: `CommandRunner` trait + `RealCommandRunner` (spawns `claude -p --output-format stream-json --allowedTools Read,Glob,Grep`)
+- `backend/discussion.rs`: full orchestration — user msg → DB → PM routing → agent invocation → mpsc streaming → DB persistence with cost tracking
+- `main.rs`: `#[tokio::main]` async event loop with `tokio::select!` on terminal + mpsc + animation
+- sqlite-vec integrated: `memory_vectors USING vec0` virtual table, `insert_embedding()`, `search_similar()` KNN
+- **20 new tests** across stream parser, command runner, and vector search
+
+---
+
 ### Remaining Work
 
-#### Future: Full Agent Invocation Pipeline
-- Wire `mpsc` channels for real Claude API streaming to `App::start_streaming/append_stream_chunk/finish_streaming`
-- Connect `handle_action(NextPhase)` to `session_manager::advance_phase()`
-- Connect `handle_action(Export)` to `session_manager::export_artifacts()`
-- Session startup flow: prompt for goal → create DB session → enter Discovery phase
-- Agent invocation: PM routing call → selected agents respond via streaming
+#### Future: Enhancements
+- Real-time line-by-line streaming (currently waits for full claude response)
+- Session goal prompt on first launch (currently auto-creates)
+- Wire `/next-phase` and `/export` to actual backend calls
 - Memory extraction: post-response Haiku call to extract decisions/preferences/insights
-
-#### Future: sqlite-vec Integration
-- Add `sqlite-vec` crate dependency to `team-db`
-- Register extension with `sqlite3_auto_extension` (`#[allow(unsafe_code)]`)
-- Add migration for `memory_vectors USING vec0` virtual table
-- Implement vector similarity search in `retrieve_memories` (currently text-only fallback)
-
-#### Future: Testing & Coverage
-- Audit test coverage with `cargo llvm-cov`
-- Add proptest cases for all serialization roundtrips
-- Add `ratatui::backend::TestBackend` widget rendering tests
-- Add integration tests in `tests/integration/`
+- Voyage API integration for embedding generation on memory storage
+- `cargo llvm-cov` coverage audit to hit 85%
 - Hit 85% line coverage with `cargo llvm-cov`
 - `just ci` passes clean
 
