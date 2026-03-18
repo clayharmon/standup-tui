@@ -37,7 +37,7 @@ const J1: Option<Color> = Some(Color::Indexed(220)); // yellow cap
 const J2: Option<Color> = Some(Color::Indexed(74)); // blue shirt
 const J3: Option<Color> = Some(Color::Indexed(130)); // coffee brown
 
-// Jr Dev 2 colors (red glasses, teal shirt)
+// QE colors (red glasses, teal shirt)
 const K1: Option<Color> = Some(Color::Indexed(196)); // red glasses
 const K2: Option<Color> = Some(Color::Indexed(37)); // teal shirt
 const K3: Option<Color> = Some(Color::Indexed(253)); // notebook white
@@ -264,7 +264,7 @@ static J1_F2: SpriteFrame = SpriteFrame {
 pub static JUNIOR_DEV_1_IDLE: SpriteSheet = SpriteSheet { frames: &[J1_F1, J1_F2] };
 
 // ══════════════════════════════════════════════
-// Junior Dev 2: Curious kid with big glasses and notebook
+// QE: Quality engineer with glasses and notebook
 // ══════════════════════════════════════════════
 
 static J2_F1: SpriteFrame = SpriteFrame {
@@ -308,6 +308,7 @@ static J2_F2: SpriteFrame = SpriteFrame {
 pub static JUNIOR_DEV_2_IDLE: SpriteSheet = SpriteSheet { frames: &[J2_F1, J2_F2] };
 
 /// Get the idle sprite sheet for a given agent role.
+#[cfg(test)]
 pub fn idle_sheet(role: team_core::agents::AgentRole) -> &'static SpriteSheet {
     match role {
         team_core::agents::AgentRole::Pm => &PM_IDLE,
@@ -317,6 +318,115 @@ pub fn idle_sheet(role: team_core::agents::AgentRole) -> &'static SpriteSheet {
         team_core::agents::AgentRole::JuniorDev1 => &JUNIOR_DEV_1_IDLE,
         team_core::agents::AgentRole::JuniorDev2 => &JUNIOR_DEV_2_IDLE,
     }
+}
+
+// ══════════════════════════════════════════════
+// Daily sprite theme palettes
+// ══════════════════════════════════════════════
+//
+// Each theme defines per-agent color remappings: [(from_index, to_index); 3] × 6 agents.
+// Theme 0 = original colors (identity mapping, handled by skipping the remap).
+// Agent order: PM, UX, Architect, Sr Dev, Jr Dev, QE.
+
+/// Per-agent palette: 3 color swaps.
+type AgentPalette = [(u8, u8); 3];
+
+const THEME_WARM: [AgentPalette; 6] = [
+    [(24, 52), (160, 220), (25, 88)],   // PM: burgundy suit, gold tie
+    [(133, 209), (97, 167), (220, 34)], // UX: coral beret, green pencil
+    [(33, 160), (26, 124), (248, 180)], // Architect: red hat, tan vest
+    [(34, 33), (28, 26), (240, 248)],   // Sr Dev: blue hoodie, silver laptop
+    [(220, 196), (74, 34), (130, 180)], // Jr Dev: red cap, green shirt
+    [(196, 33), (37, 160), (253, 253)], // QE: blue glasses, red shirt
+];
+
+const THEME_COOL: [AgentPalette; 6] = [
+    [(24, 22), (160, 33), (25, 28)],    // PM: forest suit, blue tie
+    [(133, 37), (97, 30), (220, 208)],  // UX: teal beret, orange pencil
+    [(33, 93), (26, 57), (248, 117)],   // Architect: purple hat, blue vest
+    [(34, 208), (28, 172), (240, 33)],  // Sr Dev: orange hoodie, blue laptop
+    [(220, 33), (74, 208), (130, 220)], // Jr Dev: blue cap, orange shirt
+    [(196, 220), (37, 34), (253, 253)], // QE: gold glasses, green shirt
+];
+
+const THEME_PASTEL: [AgentPalette; 6] = [
+    [(24, 67), (160, 213), (25, 31)],    // PM: teal suit, pink tie
+    [(133, 142), (97, 100), (220, 196)], // UX: olive beret, red pencil
+    [(33, 220), (26, 178), (248, 255)],  // Architect: yellow hat, white vest
+    [(34, 160), (28, 124), (240, 236)],  // Sr Dev: red hoodie, dark laptop
+    [(220, 34), (74, 133), (130, 255)],  // Jr Dev: green cap, purple shirt
+    [(196, 93), (37, 208), (253, 253)],  // QE: purple glasses, orange shirt
+];
+
+/// Number of available themes (including original).
+pub const NUM_THEMES: usize = 4;
+
+const THEMES: [&[AgentPalette; 6]; 3] = [&THEME_WARM, &THEME_COOL, &THEME_PASTEL];
+
+/// Generate themed sprites for all 6 agents.
+/// Returns 6 entries, each with 2 frames (as Vec pixel data).
+/// Theme 0 = original, themes 1-3 = palette swaps.
+pub fn generate_themed_sprites(theme: usize) -> Vec<[Vec<Vec<Option<Color>>>; 2]> {
+    let base_sheets = [
+        &PM_IDLE,
+        &UX_IDLE,
+        &ARCHITECT_IDLE,
+        &SENIOR_DEV_IDLE,
+        &JUNIOR_DEV_1_IDLE,
+        &JUNIOR_DEV_2_IDLE,
+    ];
+
+    if theme == 0 {
+        // Original colors — just clone the static data
+        return base_sheets
+            .iter()
+            .map(|sheet| {
+                let f0 = frame_to_vec(sheet.frames[0]);
+                let f1 = frame_to_vec(sheet.frames[1]);
+                [f0, f1]
+            })
+            .collect();
+    }
+
+    let palettes = THEMES[theme.min(NUM_THEMES - 1) - 1];
+
+    base_sheets
+        .iter()
+        .enumerate()
+        .map(|(agent_idx, sheet)| {
+            let palette = &palettes[agent_idx];
+            let f0 = apply_palette(&sheet.frames[0], *palette);
+            let f1 = apply_palette(&sheet.frames[1], *palette);
+            [f0, f1]
+        })
+        .collect()
+}
+
+fn frame_to_vec(frame: SpriteFrame) -> Vec<Vec<Option<Color>>> {
+    frame.pixels.iter().map(|row| row.to_vec()).collect()
+}
+
+fn apply_palette(frame: &SpriteFrame, palette: AgentPalette) -> Vec<Vec<Option<Color>>> {
+    frame
+        .pixels
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|pixel| {
+                    pixel.map(|color| {
+                        if let Color::Indexed(idx) = color {
+                            for (from, to) in palette {
+                                if idx == from {
+                                    return Color::Indexed(to);
+                                }
+                            }
+                        }
+                        color
+                    })
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[cfg(test)]

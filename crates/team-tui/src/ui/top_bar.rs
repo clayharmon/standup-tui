@@ -18,7 +18,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
     for (i, role) in AgentRole::ALL.iter().enumerate() {
         let state = app.sprite_states[agent_index(*role)];
-        render_agent_box(frame, *role, state, app.animation_frame, chunks[i]);
+        render_agent_box(frame, *role, state, app.animation_frame, &app.themed_sprites, chunks[i]);
     }
 }
 
@@ -27,6 +27,7 @@ fn render_agent_box(
     role: AgentRole,
     state: SpriteState,
     animation_frame: usize,
+    themed_sprites: &[[Vec<Vec<Option<ratatui::style::Color>>>; 2]],
     area: Rect,
 ) {
     let border_color = match state {
@@ -49,14 +50,14 @@ fn render_agent_box(
         return;
     }
 
-    // Get the sprite sheet and render the current frame
-    let sheet = sprites::data::idle_sheet(role);
+    // Get the sprite frame and render it
     let tick = animation_frame / 3; // slow down: change frame every 3 ticks (~300ms)
-    let sprite_frame = sheet.frame_at(tick);
-    let halfblocks = sprites::render_halfblock(sprite_frame);
+    let agent_idx = crate::app::agent_index(role);
+    let frame_idx = tick % 2;
+    let halfblocks = sprites::render_halfblock_pixels(&themed_sprites[agent_idx][frame_idx]);
 
-    // Center the sprite in the available space
-    let sprite_width = sprite_frame.width as usize;
+    // Center the sprite in the available space (all sprites are 10px wide)
+    let sprite_width = 10_usize;
     let available_width = inner.width as usize;
     let x_offset =
         if available_width > sprite_width { (available_width - sprite_width) / 2 } else { 0 };

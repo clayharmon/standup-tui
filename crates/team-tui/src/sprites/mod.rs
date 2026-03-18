@@ -8,7 +8,9 @@ use ratatui::style::Color;
 #[derive(Debug, Clone, Copy)]
 pub struct SpriteFrame {
     pub pixels: &'static [&'static [Option<Color>]],
+    #[allow(dead_code)]
     pub width: u16,
+    #[allow(dead_code)]
     pub height: u16,
 }
 
@@ -20,6 +22,7 @@ pub struct SpriteSheet {
 
 impl SpriteSheet {
     /// Get the frame for the current animation tick.
+    #[cfg(test)]
     pub fn frame_at(&self, tick: usize) -> &SpriteFrame {
         &self.frames[tick % self.frames.len()]
     }
@@ -32,6 +35,7 @@ pub type HalfBlockCell = (char, Option<Color>, Option<Color>);
 ///
 /// Uses the half-block technique: each terminal cell encodes two vertical pixels.
 /// Top pixel -> foreground color with `▀`, bottom pixel -> background color.
+#[cfg(test)]
 #[allow(clippy::cast_possible_truncation)]
 pub fn render_halfblock(frame: &SpriteFrame) -> Vec<Vec<HalfBlockCell>> {
     let pixel_rows = frame.pixels;
@@ -46,6 +50,37 @@ pub fn render_halfblock(frame: &SpriteFrame) -> Vec<Vec<HalfBlockCell>> {
         for col in 0..frame.width as usize {
             let top = pixel_rows.get(top_y).and_then(|r| r.get(col)).copied().flatten();
             let bot = pixel_rows.get(bot_y).and_then(|r| r.get(col)).copied().flatten();
+
+            match (top, bot) {
+                (None, None) => line.push((' ', None, None)),
+                (Some(t), None) => line.push(('\u{2580}', Some(t), None)),
+                (None, Some(b)) => line.push(('\u{2584}', Some(b), None)),
+                (Some(t), Some(b)) => line.push(('\u{2580}', Some(t), Some(b))),
+            }
+        }
+
+        lines.push(line);
+    }
+
+    lines
+}
+
+/// Render owned pixel data (from palette-swapped themes) into half-block cells.
+#[allow(clippy::cast_possible_truncation)]
+pub fn render_halfblock_pixels(pixels: &[Vec<Option<Color>>]) -> Vec<Vec<HalfBlockCell>> {
+    let height = pixels.len();
+    let width = pixels.first().map_or(0, Vec::len);
+    let cell_rows = height.div_ceil(2);
+    let mut lines = Vec::with_capacity(cell_rows);
+
+    for row in 0..cell_rows {
+        let top_y = row * 2;
+        let bot_y = top_y + 1;
+        let mut line = Vec::with_capacity(width);
+
+        for col in 0..width {
+            let top = pixels.get(top_y).and_then(|r| r.get(col)).copied().flatten();
+            let bot = pixels.get(bot_y).and_then(|r| r.get(col)).copied().flatten();
 
             match (top, bot) {
                 (None, None) => line.push((' ', None, None)),

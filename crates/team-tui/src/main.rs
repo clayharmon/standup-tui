@@ -43,7 +43,10 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    tracing::info!("team starting up");
+    // Handle --reroll flag
+    let reroll = std::env::args().any(|a| a == "--reroll");
+    let sprite_theme = compute_sprite_theme(reroll)?;
+    tracing::info!(sprite_theme, "team starting up");
 
     // Initialize terminal
     enable_raw_mode().context("enabling raw mode")?;
@@ -67,7 +70,7 @@ async fn main() -> anyhow::Result<()> {
     let (event_tx, event_rx) = mpsc::unbounded_channel::<AppEvent>();
 
     // Run the app
-    let mut app = App::new();
+    let mut app = App::new(sprite_theme);
 
     // Auto-start a session
     backend::session_manager::start_session(&db, &mut app, "New planning session")
@@ -209,6 +212,37 @@ fn handle_action(app: &mut App) {
     app.status_message = Some("Command received".into());
 }
 
+/// Compute the sprite theme for today. Reads/writes a seed file in the data dir.
+/// `--reroll` randomizes the seed, giving a new theme.
+fn compute_sprite_theme(reroll: bool) -> anyhow::Result<usize> {
+    use sprites::data::NUM_THEMES;
+
+    let project_dir = team_core::config::Config::project_dir()?;
+    let seed_path = project_dir.join("sprite_seed");
+
+    let seed: u64 = if reroll {
+        let new_seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        std::fs::write(&seed_path, new_seed.to_string()).ok();
+        new_seed
+    } else if let Ok(contents) = std::fs::read_to_string(&seed_path) {
+        contents.trim().parse().unwrap_or(0)
+    } else {
+        0
+    };
+
+    // Day number changes every 24 hours
+    let day = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        / 86400;
+
+    Ok(((day.wrapping_add(seed)) % NUM_THEMES as u64) as usize)
+}
+
 /// Navigation mode: j/k scroll, i/Enter/slash re-enter input mode.
 fn handle_nav_mode(app: &mut App, key: crossterm::event::KeyEvent) {
     use crossterm::event::KeyCode;
@@ -220,6 +254,12 @@ fn handle_nav_mode(app: &mut App, key: crossterm::event::KeyEvent) {
             app.input_mode = true;
             app.input.push('/');
             app.cursor_pos = 1;
+        }
+        KeyCode::Tab => {
+            app.focus = match app.focus {
+                crate::app::FocusPanel::Chat => crate::app::FocusPanel::Artifacts,
+                crate::app::FocusPanel::Artifacts => crate::app::FocusPanel::Chat,
+            };
         }
         _ => handlers::navigation::handle_scroll(app, key),
     }

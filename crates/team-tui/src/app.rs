@@ -1,3 +1,4 @@
+use ratatui::style::Color;
 use team_core::{agents::AgentRole, phases::Phase};
 
 /// Which panel currently has focus for scrolling/input.
@@ -126,6 +127,8 @@ pub struct App {
     // Agent sprites
     pub sprite_states: [SpriteState; 6],
     pub animation_frame: usize,
+    /// Themed sprite pixel data: 6 agents × 2 frames each.
+    pub themed_sprites: Vec<[Vec<Vec<Option<Color>>>; 2]>,
 
     // Cost tracking
     pub session_cost: f64,
@@ -135,7 +138,7 @@ pub struct App {
 }
 
 impl App {
-    pub const fn new() -> Self {
+    pub fn new(sprite_theme: usize) -> Self {
         Self {
             should_quit: false,
             session_id: None,
@@ -163,6 +166,7 @@ impl App {
 
             sprite_states: [SpriteState::Idle; 6],
             animation_frame: 0,
+            themed_sprites: crate::sprites::data::generate_themed_sprites(sprite_theme),
 
             session_cost: 0.0,
 
@@ -222,7 +226,7 @@ impl App {
 
 impl Default for App {
     fn default() -> Self {
-        Self::new()
+        Self::new(0)
     }
 }
 
@@ -244,7 +248,7 @@ mod tests {
 
     #[test]
     fn app_default_state() {
-        let app = App::new();
+        let app = App::default();
         assert!(!app.should_quit);
         assert_eq!(app.phase, Phase::Discovery);
         assert_eq!(app.focus, FocusPanel::Chat);
@@ -254,7 +258,7 @@ mod tests {
 
     #[test]
     fn push_message() {
-        let mut app = App::new();
+        let mut app = App::default();
         app.push_message("PM", "Hello team", false);
         assert_eq!(app.messages.len(), 1);
         assert_eq!(app.messages[0].role, "PM");
@@ -262,7 +266,7 @@ mod tests {
 
     #[test]
     fn streaming_lifecycle() {
-        let mut app = App::new();
+        let mut app = App::default();
 
         app.start_streaming(AgentRole::Architect);
         assert_eq!(app.sprite_states[2], SpriteState::Thinking);
@@ -298,7 +302,7 @@ mod tests {
 
     #[test]
     fn tick_animation_wraps() {
-        let mut app = App::new();
+        let mut app = App::new(0);
         app.animation_frame = usize::MAX;
         app.tick_animation();
         assert_eq!(app.animation_frame, 0);
