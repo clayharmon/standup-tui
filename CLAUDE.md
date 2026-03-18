@@ -71,10 +71,10 @@ tests/
 |------|-------|--------|---------|---------|
 | PM | Sonnet | `pm` | `@pm` | Orchestrator — decides who speaks |
 | UX | Sonnet | `ux` | `@ux` | User flows, edge cases |
-| Architect | Opus | `architect` | `@arch` | Devil's advocate, system design |
-| Senior Dev | Opus | `senior_dev` | `@senior` | Devil's advocate, implementation |
-| Jr. Dev | Haiku | `jr_dev` | `@jr` | Clarifying questions |
-| QE | Haiku | `qe` | `@qe` | Quality, testing, edge cases |
+| Architect | Sonnet | `architect` | `@arch` | Devil's advocate, system design |
+| Senior Dev | Sonnet | `senior_dev` | `@senior` | Devil's advocate, implementation |
+| Jr. Dev | Sonnet | `jr_dev` | `@jr` | Clarifying questions |
+| QE | Sonnet | `qe` | `@qe` | Quality, testing, edge cases |
 
 ## CEO Agent
 

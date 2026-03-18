@@ -35,9 +35,9 @@ impl AgentRole {
 
     pub const fn model(self) -> &'static str {
         match self {
-            Self::Pm | Self::Ux => "sonnet",
-            Self::Architect | Self::SeniorDev => "opus",
-            Self::JrDev | Self::Qe => "haiku",
+            Self::Pm | Self::Ux | Self::Architect | Self::SeniorDev | Self::JrDev | Self::Qe => {
+                "sonnet"
+            }
         }
     }
 
@@ -193,10 +193,9 @@ mod tests {
 
     #[test]
     fn model_tiers() {
-        assert!(AgentRole::Pm.model().contains("sonnet"));
-        assert!(AgentRole::Architect.model().contains("opus"));
-        assert!(AgentRole::JrDev.model().contains("haiku"));
-        assert!(AgentRole::Qe.model().contains("haiku"));
+        for role in AgentRole::ALL {
+            assert_eq!(role.model(), "sonnet", "{role:?} should use sonnet");
+        }
     }
 
     #[test]

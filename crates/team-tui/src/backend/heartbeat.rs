@@ -280,8 +280,6 @@ async fn run_heartbeat_inner(
                 recent_messages: &recent,
             })?;
 
-            // Invoke the drafting agent (downgrade opus roles to sonnet for doc writing)
-            let drafting_model = if role.model() == "opus" { Some("sonnet") } else { None };
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
             let result = team_core::orchestrator::invoke::invoke_agent(
                 &runner,
@@ -289,7 +287,7 @@ async fn run_heartbeat_inner(
                     role,
                     prompt: draft_prompt,
                     working_dir: working_dir.clone(),
-                    model_override: drafting_model,
+                    model_override: None,
                 },
             )
             .await
@@ -385,8 +383,6 @@ async fn run_heartbeat_inner(
                  Output only the revised document, no explanation."
             );
 
-            // Downgrade opus roles to sonnet for doc revision
-            let revision_model = if role.model() == "opus" { Some("sonnet") } else { None };
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
             let result = team_core::orchestrator::invoke::invoke_agent(
                 &runner,
@@ -394,7 +390,7 @@ async fn run_heartbeat_inner(
                     role,
                     prompt: revision_prompt,
                     working_dir: working_dir.clone(),
-                    model_override: revision_model,
+                    model_override: None,
                 },
             )
             .await
@@ -452,17 +448,11 @@ async fn run_heartbeat_inner(
 
             let conn = db.lock().await;
             if let Some(wi_id) = work_item_id {
-                // Approve the latest artifact for this work item, advance work item
+                // Approve the latest artifact for this work item and mark complete.
+                // Don't advance session phase here — that happens in CreateWorkItems
+                // when the PM breaks the approved artifact into children at the next level.
                 approve_latest_artifact_for_work_item(&conn, session_id, wi_id)?;
                 team_core::work_items::complete_work_item(&conn, wi_id)?;
-
-                // Sync session phase based on what was just approved
-                let depth = team_core::work_items::compute_depth(&conn, wi_id)?;
-                let next_session_phase = match depth {
-                    0 => "user_stories",
-                    _ => "impl_plan",
-                };
-                team_db::sessions::update_phase(&conn, session_id, next_session_phase)?;
             } else {
                 // Approve the PRD (session-level) and advance to RFC phase
                 if let Some(prd) = team_db::artifacts::get_latest_by_type(&conn, session_id, "prd")?
@@ -509,12 +499,19 @@ async fn run_heartbeat_inner(
 
             {
                 let conn = db.lock().await;
-                team_core::work_items::create_work_items(
+                let ids = team_core::work_items::create_work_items(
                     &conn,
                     session_id,
                     parent_work_item_id,
                     &items,
                 )?;
+
+                // Advance session phase to match the new work items' depth
+                if let Some(&first_id) = ids.first() {
+                    let depth = team_core::work_items::compute_depth(&conn, first_id)?;
+                    let phase = team_core::work_items::phase_for_depth(depth);
+                    team_db::sessions::update_phase(&conn, session_id, phase)?;
+                }
             }
 
             let _ = tx.send(AppEvent::WorkItemsCreated { count });
