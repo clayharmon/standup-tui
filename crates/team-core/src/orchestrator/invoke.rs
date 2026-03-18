@@ -1,0 +1,141 @@
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::Context;
+
+use crate::{agents::AgentRole, orchestrator::stream};
+
+/// Result of invoking a claude agent.
+#[derive(Debug, Clone)]
+pub struct AgentResult {
+    pub output: String,
+    pub cost_usd: f64,
+    pub duration: Duration,
+    pub turns: u32,
+    pub success: bool,
+}
+
+/// Parameters for invoking an agent.
+#[derive(Debug, Clone)]
+pub struct AgentInvocation {
+    pub role: AgentRole,
+    pub prompt: String,
+    pub working_dir: PathBuf,
+}
+
+/// Trait for running the claude CLI. Mockable for testing.
+#[cfg_attr(test, mockall::automock)]
+pub trait CommandRunner: Send + Sync {
+    /// Run claude with the given prompt and return the result.
+    fn run_claude(
+        &self,
+        prompt: &str,
+        working_dir: &Path,
+    ) -> impl std::future::Future<Output = anyhow::Result<AgentResult>> + Send;
+}
+
+/// Real implementation that spawns the claude CLI process.
+pub struct RealCommandRunner;
+
+impl CommandRunner for RealCommandRunner {
+    async fn run_claude(&self, prompt: &str, working_dir: &Path) -> anyhow::Result<AgentResult> {
+        use tokio::{io::AsyncWriteExt, process::Command};
+
+        let mut cmd = Command::new("claude");
+        cmd.args(["-p", "--verbose", "--output-format", "stream-json"])
+            .args(["--allowedTools", "Read,Glob,Grep"])
+            .current_dir(working_dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+
+        let mut child = cmd.spawn().context("spawning claude CLI")?;
+
+        // Write prompt to stdin
+        let mut stdin = child.stdin.take().context("capturing claude stdin")?;
+        stdin.write_all(prompt.as_bytes()).await.context("writing prompt")?;
+        stdin.shutdown().await.context("closing stdin")?;
+
+        // Wait for completion and collect output
+        let output = child.wait_with_output().await.context("waiting for claude")?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            anyhow::bail!("claude CLI exited with {}: {stderr}", output.status);
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stream_result = stream::parse_stream_output(&stdout);
+
+        Ok(AgentResult {
+            output: stream_result.output,
+            cost_usd: stream_result.cost_usd,
+            duration: Duration::from_millis(stream_result.duration_ms),
+            turns: stream_result.turns,
+            success: true,
+        })
+    }
+}
+
+/// Invoke an agent using the given command runner.
+pub async fn invoke_agent<R: CommandRunner>(
+    runner: &R,
+    invocation: &AgentInvocation,
+) -> anyhow::Result<AgentResult> {
+    runner
+        .run_claude(&invocation.prompt, &invocation.working_dir)
+        .await
+        .with_context(|| format!("invoking {} agent", invocation.role.display_name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn invoke_agent_with_mock() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude().returning(|prompt, _dir| {
+            let owned = prompt.to_string();
+            Box::pin(async move {
+                assert!(owned.contains("test prompt"));
+                Ok(AgentResult {
+                    output: "Agent response".into(),
+                    cost_usd: 0.01,
+                    duration: Duration::from_secs(1),
+                    turns: 1,
+                    success: true,
+                })
+            })
+        });
+
+        let invocation = AgentInvocation {
+            role: AgentRole::Pm,
+            prompt: "test prompt".into(),
+            working_dir: PathBuf::from("/tmp"),
+        };
+
+        let result = invoke_agent(&mock, &invocation).await.unwrap();
+        assert_eq!(result.output, "Agent response");
+        assert!(result.success);
+    }
+
+    #[tokio::test]
+    async fn invoke_agent_propagates_error() {
+        let mut mock = MockCommandRunner::new();
+        mock.expect_run_claude()
+            .returning(|_, _| Box::pin(async { Err(anyhow::anyhow!("claude not found")) }));
+
+        let invocation = AgentInvocation {
+            role: AgentRole::Architect,
+            prompt: "test".into(),
+            working_dir: PathBuf::from("/tmp"),
+        };
+
+        let err = invoke_agent(&mock, &invocation).await.unwrap_err();
+        assert!(err.to_string().contains("Architect"));
+    }
+}
