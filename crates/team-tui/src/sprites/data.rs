@@ -32,7 +32,7 @@ const S1: Option<Color> = Some(Color::Indexed(34)); // green hoodie
 const S2: Option<Color> = Some(Color::Indexed(28)); // darker green
 const S3: Option<Color> = Some(Color::Indexed(240)); // laptop gray
 
-// Jr Dev 1 colors (yellow cap, blue shirt)
+// Jr. Dev colors (yellow cap, blue shirt)
 const J1: Option<Color> = Some(Color::Indexed(220)); // yellow cap
 const J2: Option<Color> = Some(Color::Indexed(74)); // blue shirt
 const J3: Option<Color> = Some(Color::Indexed(130)); // coffee brown
@@ -220,10 +220,10 @@ static SD_F2: SpriteFrame = SpriteFrame {
 pub static SENIOR_DEV_IDLE: SpriteSheet = SpriteSheet { frames: &[SD_F1, SD_F2] };
 
 // ══════════════════════════════════════════════
-// Junior Dev 1: Student with cap and coffee
+// Jr. Dev: Student with cap and coffee
 // ══════════════════════════════════════════════
 
-static J1_F1: SpriteFrame = SpriteFrame {
+static JD_F1: SpriteFrame = SpriteFrame {
     pixels: &[
         &[N, N, N, J1, J1, J1, J1, N, N, N],      // cap top
         &[N, J1, J1, J1, J1, J1, J1, J1, J1, N],  // cap brim
@@ -242,7 +242,7 @@ static J1_F1: SpriteFrame = SpriteFrame {
     height: 12,
 };
 
-static J1_F2: SpriteFrame = SpriteFrame {
+static JD_F2: SpriteFrame = SpriteFrame {
     pixels: &[
         &[N, N, N, N, N, N, N, N, N, N],
         &[N, N, N, J1, J1, J1, J1, N, N, N],
@@ -261,13 +261,13 @@ static J1_F2: SpriteFrame = SpriteFrame {
     height: 12,
 };
 
-pub static JUNIOR_DEV_1_IDLE: SpriteSheet = SpriteSheet { frames: &[J1_F1, J1_F2] };
+pub static JR_DEV_IDLE: SpriteSheet = SpriteSheet { frames: &[JD_F1, JD_F2] };
 
 // ══════════════════════════════════════════════
 // QE: Quality engineer with glasses and notebook
 // ══════════════════════════════════════════════
 
-static J2_F1: SpriteFrame = SpriteFrame {
+static QE_F1: SpriteFrame = SpriteFrame {
     pixels: &[
         &[N, N, N, HR, HR, HR, HR, N, N, N],      // hair top
         &[N, N, HR, HR, HR, HR, HR, HR, N, N],    // hair
@@ -286,7 +286,7 @@ static J2_F1: SpriteFrame = SpriteFrame {
     height: 12,
 };
 
-static J2_F2: SpriteFrame = SpriteFrame {
+static QE_F2: SpriteFrame = SpriteFrame {
     pixels: &[
         &[N, N, N, N, N, N, N, N, N, N],
         &[N, N, N, HR, HR, HR, HR, N, N, N],
@@ -305,7 +305,7 @@ static J2_F2: SpriteFrame = SpriteFrame {
     height: 12,
 };
 
-pub static JUNIOR_DEV_2_IDLE: SpriteSheet = SpriteSheet { frames: &[J2_F1, J2_F2] };
+pub static QE_IDLE: SpriteSheet = SpriteSheet { frames: &[QE_F1, QE_F2] };
 
 /// Get the idle sprite sheet for a given agent role.
 #[cfg(test)]
@@ -315,8 +315,8 @@ pub fn idle_sheet(role: team_core::agents::AgentRole) -> &'static SpriteSheet {
         team_core::agents::AgentRole::Ux => &UX_IDLE,
         team_core::agents::AgentRole::Architect => &ARCHITECT_IDLE,
         team_core::agents::AgentRole::SeniorDev => &SENIOR_DEV_IDLE,
-        team_core::agents::AgentRole::JuniorDev1 => &JUNIOR_DEV_1_IDLE,
-        team_core::agents::AgentRole::JuniorDev2 => &JUNIOR_DEV_2_IDLE,
+        team_core::agents::AgentRole::JrDev => &JR_DEV_IDLE,
+        team_core::agents::AgentRole::Qe => &QE_IDLE,
     }
 }
 
@@ -367,14 +367,8 @@ const THEMES: [&[AgentPalette; 6]; 3] = [&THEME_WARM, &THEME_COOL, &THEME_PASTEL
 /// Returns 6 entries, each with 2 frames (as Vec pixel data).
 /// Theme 0 = original, themes 1-3 = palette swaps.
 pub fn generate_themed_sprites(theme: usize) -> Vec<[Vec<Vec<Option<Color>>>; 2]> {
-    let base_sheets = [
-        &PM_IDLE,
-        &UX_IDLE,
-        &ARCHITECT_IDLE,
-        &SENIOR_DEV_IDLE,
-        &JUNIOR_DEV_1_IDLE,
-        &JUNIOR_DEV_2_IDLE,
-    ];
+    let base_sheets =
+        [&PM_IDLE, &UX_IDLE, &ARCHITECT_IDLE, &SENIOR_DEV_IDLE, &JR_DEV_IDLE, &QE_IDLE];
 
     if theme == 0 {
         // Original colors — just clone the static data

@@ -128,8 +128,8 @@ fn agent_display_name(role: &str) -> &str {
         "ux" => "UX",
         "architect" => "Architect",
         "senior_dev" => "Sr. Dev",
-        "junior_dev_1" => "Jr. Dev",
-        "junior_dev_2" => "QE",
+        "jr_dev" | "junior_dev_1" => "Jr. Dev",
+        "qe" | "junior_dev_2" => "QE",
         "user" => "You",
         other => other,
     }

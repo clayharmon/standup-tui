@@ -13,14 +13,14 @@ pub enum AgentRole {
     Architect,
     SeniorDev,
     #[serde(rename = "jr_dev", alias = "junior_dev_1")]
-    JuniorDev1,
+    JrDev,
     #[serde(rename = "qe", alias = "junior_dev_2")]
-    JuniorDev2,
+    Qe,
 }
 
 impl AgentRole {
     pub const ALL: [Self; 6] =
-        [Self::Pm, Self::Ux, Self::Architect, Self::SeniorDev, Self::JuniorDev1, Self::JuniorDev2];
+        [Self::Pm, Self::Ux, Self::Architect, Self::SeniorDev, Self::JrDev, Self::Qe];
 
     pub const fn display_name(self) -> &'static str {
         match self {
@@ -28,8 +28,8 @@ impl AgentRole {
             Self::Ux => "UX",
             Self::Architect => "Architect",
             Self::SeniorDev => "Sr. Dev",
-            Self::JuniorDev1 => "Jr. Dev",
-            Self::JuniorDev2 => "QE",
+            Self::JrDev => "Jr. Dev",
+            Self::Qe => "QE",
         }
     }
 
@@ -37,7 +37,7 @@ impl AgentRole {
         match self {
             Self::Pm | Self::Ux => "sonnet",
             Self::Architect | Self::SeniorDev => "opus",
-            Self::JuniorDev1 | Self::JuniorDev2 => "haiku",
+            Self::JrDev | Self::Qe => "haiku",
         }
     }
 
@@ -51,8 +51,8 @@ impl AgentRole {
             Self::Ux => "ux",
             Self::Architect => "architect",
             Self::SeniorDev => "senior_dev",
-            Self::JuniorDev1 => "jr_dev",
-            Self::JuniorDev2 => "qe",
+            Self::JrDev => "jr_dev",
+            Self::Qe => "qe",
         }
     }
 
@@ -63,8 +63,8 @@ impl AgentRole {
             "ux" => Some(Self::Ux),
             "architect" => Some(Self::Architect),
             "senior_dev" => Some(Self::SeniorDev),
-            "jr_dev" | "junior_dev_1" => Some(Self::JuniorDev1),
-            "qe" | "junior_dev_2" => Some(Self::JuniorDev2),
+            "jr_dev" | "junior_dev_1" => Some(Self::JrDev),
+            "qe" | "junior_dev_2" => Some(Self::Qe),
             _ => None,
         }
     }
@@ -76,8 +76,8 @@ impl AgentRole {
             Self::Ux => "ux",
             Self::Architect => "arch",
             Self::SeniorDev => "senior",
-            Self::JuniorDev1 => "jr",
-            Self::JuniorDev2 => "qe",
+            Self::JrDev => "jr",
+            Self::Qe => "qe",
         }
     }
 
@@ -118,13 +118,13 @@ impl AgentRole {
                 "testing strategy",
                 "technical feasibility",
             ],
-            Self::JuniorDev1 => &[
+            Self::JrDev => &[
                 "fresh perspective",
                 "clarifying questions",
                 "hidden assumptions",
                 "documentation",
             ],
-            Self::JuniorDev2 => &[
+            Self::Qe => &[
                 "test coverage",
                 "bug detection",
                 "edge cases",
@@ -187,16 +187,16 @@ mod tests {
         assert!(AgentRole::SeniorDev.is_devils_advocate());
         assert!(!AgentRole::Pm.is_devils_advocate());
         assert!(!AgentRole::Ux.is_devils_advocate());
-        assert!(!AgentRole::JuniorDev1.is_devils_advocate());
-        assert!(!AgentRole::JuniorDev2.is_devils_advocate());
+        assert!(!AgentRole::JrDev.is_devils_advocate());
+        assert!(!AgentRole::Qe.is_devils_advocate());
     }
 
     #[test]
     fn model_tiers() {
         assert!(AgentRole::Pm.model().contains("sonnet"));
         assert!(AgentRole::Architect.model().contains("opus"));
-        assert!(AgentRole::JuniorDev1.model().contains("haiku"));
-        assert!(AgentRole::JuniorDev2.model().contains("haiku"));
+        assert!(AgentRole::JrDev.model().contains("haiku"));
+        assert!(AgentRole::Qe.model().contains("haiku"));
     }
 
     #[test]

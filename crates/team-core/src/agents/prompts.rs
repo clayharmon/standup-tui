@@ -51,16 +51,16 @@ struct SeniorDevPrompt<'a> {
 }
 
 #[derive(Template)]
-#[template(path = "agents/junior_dev_1_system.txt")]
-struct JuniorDev1Prompt<'a> {
+#[template(path = "agents/jr_dev_system.txt")]
+struct JrDevPrompt<'a> {
     phase_context: &'a str,
     memories: &'a [PromptMemory],
     artifacts: &'a [PromptArtifact],
 }
 
 #[derive(Template)]
-#[template(path = "agents/junior_dev_2_system.txt")]
-struct JuniorDev2Prompt<'a> {
+#[template(path = "agents/qe_system.txt")]
+struct QePrompt<'a> {
     phase_context: &'a str,
     memories: &'a [PromptMemory],
     artifacts: &'a [PromptArtifact],
@@ -94,12 +94,8 @@ pub fn build_system_prompt(
         AgentRole::SeniorDev => {
             SeniorDevPrompt { phase_context: ctx, memories, artifacts }.render()
         }
-        AgentRole::JuniorDev1 => {
-            JuniorDev1Prompt { phase_context: ctx, memories, artifacts }.render()
-        }
-        AgentRole::JuniorDev2 => {
-            JuniorDev2Prompt { phase_context: ctx, memories, artifacts }.render()
-        }
+        AgentRole::JrDev => JrDevPrompt { phase_context: ctx, memories, artifacts }.render(),
+        AgentRole::Qe => QePrompt { phase_context: ctx, memories, artifacts }.render(),
     };
 
     rendered.map_err(|e| anyhow::anyhow!("rendering {} system prompt: {e}", role.display_name()))

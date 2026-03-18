@@ -26,8 +26,8 @@ pub struct ModelsConfig {
     pub ux: Option<String>,
     pub architect: Option<String>,
     pub senior_dev: Option<String>,
-    pub junior_dev_1: Option<String>,
-    pub junior_dev_2: Option<String>,
+    pub jr_dev: Option<String>,
+    pub qe: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,8 +163,8 @@ impl Config {
             crate::agents::AgentRole::Ux => self.models.ux.as_deref(),
             crate::agents::AgentRole::Architect => self.models.architect.as_deref(),
             crate::agents::AgentRole::SeniorDev => self.models.senior_dev.as_deref(),
-            crate::agents::AgentRole::JuniorDev1 => self.models.junior_dev_1.as_deref(),
-            crate::agents::AgentRole::JuniorDev2 => self.models.junior_dev_2.as_deref(),
+            crate::agents::AgentRole::JrDev => self.models.jr_dev.as_deref(),
+            crate::agents::AgentRole::Qe => self.models.qe.as_deref(),
         }
     }
 

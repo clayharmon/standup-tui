@@ -237,8 +237,8 @@ pub const fn agent_index(role: AgentRole) -> usize {
         AgentRole::Ux => 1,
         AgentRole::Architect => 2,
         AgentRole::SeniorDev => 3,
-        AgentRole::JuniorDev1 => 4,
-        AgentRole::JuniorDev2 => 5,
+        AgentRole::JrDev => 4,
+        AgentRole::Qe => 5,
     }
 }
 
@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn agent_index_mapping() {
         assert_eq!(agent_index(AgentRole::Pm), 0);
-        assert_eq!(agent_index(AgentRole::JuniorDev2), 5);
+        assert_eq!(agent_index(AgentRole::Qe), 5);
     }
 
     #[test]

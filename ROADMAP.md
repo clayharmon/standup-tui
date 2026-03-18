@@ -33,7 +33,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 - **18 tests**
 
 #### Phase 3: Core Agents & Config (commit `bc5b7be`)
-- `agents/mod.rs`: `AgentRole` enum (Pm, Ux, Architect, SeniorDev, JuniorDev1, JuniorDev2) with display names, model tiers, expertise areas, mention names, db keys, serde
+- `agents/mod.rs`: `AgentRole` enum (Pm, Ux, Architect, SeniorDev, JrDev, Qe) with display names, model tiers, expertise areas, mention names, db keys, serde
 - `agents/prompts.rs`: askama-based prompt assembly — 6 agent system prompts + 4 phase context templates. Supports memory and artifact injection.
 - `phases/mod.rs`: `Phase` enum (Discovery → RFC → UserStories → ImplPlan) with `const fn next()`, transition validation, required/output artifacts
 - `config/mod.rs`: TOML config with `ApiConfig`, `ModelsConfig`, `UiConfig`, `SessionConfig`, `MemoryConfig`, `ExportConfig`. Layered loading (file + env vars), validation
