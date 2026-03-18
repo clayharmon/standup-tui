@@ -70,6 +70,7 @@ async fn run_discussion_inner(
     let runner = RealCommandRunner;
     let working_dir = std::env::current_dir().context("getting working directory")?;
 
+    tracing::info!("invoking PM for routing decision...");
     let routing_result = team_core::orchestrator::invoke::invoke_agent(
         &runner,
         &AgentInvocation {
@@ -80,6 +81,7 @@ async fn run_discussion_inner(
     )
     .await
     .context("PM routing call")?;
+    tracing::info!(output = %routing_result.output, "PM routing response");
 
     // 4. Parse routing decision
     let mut decision =
@@ -122,6 +124,7 @@ async fn run_discussion_inner(
 
     // 6. Invoke each selected speaker
     let speakers = decision.speaker_roles();
+    tracing::info!(?speakers, "invoking speakers");
     for role in speakers {
         if role == AgentRole::Pm && decision.pm_commentary.is_some() {
             continue;

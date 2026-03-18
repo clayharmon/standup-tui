@@ -43,31 +43,45 @@ impl CommandRunner for RealCommandRunner {
     async fn run_claude(&self, prompt: &str, working_dir: &Path) -> anyhow::Result<AgentResult> {
         use tokio::{io::AsyncWriteExt, process::Command};
 
+        tracing::info!(
+            working_dir = %working_dir.display(),
+            prompt_len = prompt.len(),
+            "spawning claude CLI"
+        );
+
         let mut cmd = Command::new("claude");
-        cmd.args(["-p", "--verbose", "--output-format", "stream-json"])
-            .args(["--allowedTools", "Read,Glob,Grep"])
+        cmd.args(["-p", "--output-format", "stream-json"])
             .current_dir(working_dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd.spawn().context("spawning claude CLI")?;
+        let mut child =
+            cmd.spawn().context("spawning claude CLI — is `claude` installed and in PATH?")?;
 
         // Write prompt to stdin
         let mut stdin = child.stdin.take().context("capturing claude stdin")?;
         stdin.write_all(prompt.as_bytes()).await.context("writing prompt")?;
         stdin.shutdown().await.context("closing stdin")?;
 
+        tracing::info!("waiting for claude response...");
+
         // Wait for completion and collect output
         let output = child.wait_with_output().await.context("waiting for claude")?;
 
+        let stderr_str = String::from_utf8_lossy(&output.stderr);
+        if !stderr_str.is_empty() {
+            tracing::debug!(stderr = %stderr_str, "claude stderr");
+        }
+
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            anyhow::bail!("claude CLI exited with {}: {stderr}", output.status);
+            tracing::error!(status = %output.status, stderr = %stderr_str, "claude CLI failed");
+            anyhow::bail!("claude CLI exited with {}: {stderr_str}", output.status);
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout);
+        tracing::info!(stdout_len = stdout.len(), "claude response received");
         let stream_result = stream::parse_stream_output(&stdout);
 
         Ok(AgentResult {

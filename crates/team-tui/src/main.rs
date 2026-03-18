@@ -30,6 +30,21 @@ const TICK_RATE: Duration = Duration::from_millis(100);
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Set up file-based logging (tail -f .team/team.log to debug)
+    let project_dir = team_core::config::Config::project_dir()?;
+    let log_file =
+        std::fs::File::create(project_dir.join("team.log")).context("creating log file")?;
+    tracing_subscriber::fmt()
+        .with_writer(log_file)
+        .with_ansi(false)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("team=info")),
+        )
+        .init();
+
+    tracing::info!("team starting up");
+
     // Initialize terminal
     enable_raw_mode().context("enabling raw mode")?;
     let mut stdout = io::stdout();
