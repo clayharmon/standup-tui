@@ -1,3 +1,4 @@
+mod actions;
 mod app;
 mod event;
 mod handlers;
@@ -16,6 +17,7 @@ use crossterm::{
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 use crate::{
+    actions::parse_command,
     app::App,
     handlers::input::{InputAction, handle_key},
 };
@@ -61,21 +63,32 @@ fn run_app(
 
         if ct_event::poll(TICK_RATE)? {
             if let Event::Key(key) = ct_event::read()? {
-                // Only handle key press events, not release/repeat
                 if key.kind != KeyEventKind::Press {
                     continue;
                 }
 
                 match handle_key(app, key) {
                     InputAction::Submit(text, mentions) => {
-                        app.push_message("You", &text, true);
-                        // TODO: send to orchestrator for routing
-                        let _ = mentions; // Will be used for forced speaker routing
-                        app.status_message = Some(format!("Sent: {} chars", text.len()));
+                        // Check for slash commands first
+                        if let Some(ref action) = parse_command(&text) {
+                            handle_action(app, action);
+                        } else {
+                            app.push_message("You", &text, true);
+                            app.status_message = if mentions.is_empty() {
+                                Some("Message sent — awaiting agent responses...".into())
+                            } else {
+                                let names: Vec<&str> =
+                                    mentions.iter().map(|m| m.mention_name()).collect();
+                                Some(format!(
+                                    "Message sent to {} — awaiting responses...",
+                                    names.join(", ")
+                                ))
+                            };
+                            // TODO: wire to orchestrator for routing and agent invocation
+                        }
                     }
                     InputAction::Quit => break,
                     InputAction::None => {
-                        // Check for navigation keys when not typing
                         if app.input.is_empty() {
                             handlers::navigation::handle_scroll(app, key);
                         }
@@ -83,7 +96,6 @@ fn run_app(
                 }
             }
         } else {
-            // Tick: update animations
             app.tick_animation();
         }
 
@@ -93,4 +105,22 @@ fn run_app(
     }
 
     Ok(())
+}
+
+fn handle_action(app: &mut App, action: &actions::Action) {
+    match action {
+        actions::Action::NextPhase => {
+            app.status_message =
+                Some(format!("Phase transition: {} — not yet connected to backend", app.phase));
+        }
+        actions::Action::Export => {
+            app.status_message = Some("Export — not yet connected to backend".into());
+        }
+        actions::Action::Quit => {
+            app.should_quit = true;
+        }
+        actions::Action::None
+        | actions::Action::SendMessage { .. }
+        | actions::Action::StartSession { .. } => {}
+    }
 }
