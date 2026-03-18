@@ -135,6 +135,11 @@ pub struct App {
 
     // Status messages
     pub status_message: Option<String>,
+
+    // Autopilot state
+    pub autopilot: bool,
+    pub user_interjection: Option<String>,
+    pub beat_count: u32,
 }
 
 impl App {
@@ -171,6 +176,10 @@ impl App {
             session_cost: 0.0,
 
             status_message: None,
+
+            autopilot: false,
+            user_interjection: None,
+            beat_count: 0,
         }
     }
 

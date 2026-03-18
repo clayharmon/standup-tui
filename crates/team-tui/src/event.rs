@@ -26,4 +26,11 @@ pub enum AppEvent {
 
     // Artifact events
     ArtifactUpdated { artifact_type: String },
+
+    // Heartbeat / autopilot events
+    HeartbeatComplete,
+    AutopilotPaused { reason: String },
+    ArtifactDrafted { artifact_type: String, title: String },
+    WorkItemsCreated { count: usize },
+    SessionCompleted,
 }

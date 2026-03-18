@@ -1,4 +1,5 @@
 pub mod discussion;
+pub mod heartbeat;
 #[allow(clippy::significant_drop_tightening)]
 pub mod session_manager;
 

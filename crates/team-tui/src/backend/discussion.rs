@@ -147,11 +147,14 @@ async fn run_discussion_inner(
         }
     }
 
+    // Signal that the discussion round is done (enables heartbeat loop)
+    let _ = tx.send(AppEvent::HeartbeatComplete);
+
     Ok(())
 }
 
 #[allow(clippy::too_many_arguments, clippy::significant_drop_tightening)]
-async fn invoke_speaker(
+pub async fn invoke_speaker(
     db: &DbConn,
     tx: &mpsc::UnboundedSender<AppEvent>,
     runner: &RealCommandRunner,

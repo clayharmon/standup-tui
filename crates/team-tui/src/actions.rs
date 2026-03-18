@@ -20,6 +20,12 @@ pub enum Action {
     /// Resume a previous session (show session picker).
     Resume,
 
+    /// Toggle autopilot mode.
+    ToggleAutopilot,
+
+    /// Pause autopilot.
+    Pause,
+
     /// Quit the application.
     Quit,
 
@@ -42,6 +48,14 @@ pub fn parse_command(input: &str) -> Option<Action> {
 
     if trimmed.eq_ignore_ascii_case("/resume") {
         return Some(Action::Resume);
+    }
+
+    if trimmed.eq_ignore_ascii_case("/auto") || trimmed.eq_ignore_ascii_case("/autopilot") {
+        return Some(Action::ToggleAutopilot);
+    }
+
+    if trimmed.eq_ignore_ascii_case("/pause") {
+        return Some(Action::Pause);
     }
 
     if trimmed.eq_ignore_ascii_case("/quit") || trimmed.eq_ignore_ascii_case("/q") {
@@ -77,6 +91,19 @@ mod tests {
     fn parse_quit() {
         assert!(matches!(parse_command("/quit"), Some(Action::Quit)));
         assert!(matches!(parse_command("/q"), Some(Action::Quit)));
+    }
+
+    #[test]
+    fn parse_auto() {
+        assert!(matches!(parse_command("/auto"), Some(Action::ToggleAutopilot)));
+        assert!(matches!(parse_command("/autopilot"), Some(Action::ToggleAutopilot)));
+        assert!(matches!(parse_command("/AUTO"), Some(Action::ToggleAutopilot)));
+    }
+
+    #[test]
+    fn parse_pause() {
+        assert!(matches!(parse_command("/pause"), Some(Action::Pause)));
+        assert!(matches!(parse_command("/PAUSE"), Some(Action::Pause)));
     }
 
     #[test]

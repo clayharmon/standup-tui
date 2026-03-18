@@ -122,6 +122,13 @@ async fn run_app(
                                         Some(actions::Action::Resume) => {
                                             open_session_picker(app, db).await;
                                         }
+                                        Some(actions::Action::ToggleAutopilot) => {
+                                            toggle_autopilot(app, db, &event_tx);
+                                        }
+                                        Some(actions::Action::Pause) => {
+                                            app.autopilot = false;
+                                            app.status_message = Some("Autopilot paused".into());
+                                        }
                                         Some(_action) => {
                                             handle_action(app);
                                         }
@@ -139,22 +146,32 @@ async fn run_app(
                                                         Some(format!("Error: {e}"));
                                                     continue;
                                                 }
+                                                // Auto-enable autopilot on session start
+                                                app.autopilot = true;
+                                                app.beat_count = 0;
                                             }
 
                                             if let Some(sid) = app.session_id.clone() {
-                                                app.push_message("You", &text, true);
-                                                app.status_message =
-                                                    Some("Thinking...".into());
+                                                // If autopilot is running, buffer as interjection
+                                                if app.autopilot && !app.messages.is_empty() {
+                                                    app.push_message("You", &text, true);
+                                                    app.user_interjection = Some(text);
+                                                    app.status_message = Some("Message queued for next heartbeat".into());
+                                                } else {
+                                                    app.push_message("You", &text, true);
+                                                    app.status_message =
+                                                        Some("Thinking...".into());
 
-                                                let tx = event_tx.clone();
-                                                let db_clone = db.clone();
-                                                let phase = app.phase;
-                                                tokio::spawn(
-                                                    backend::discussion::run_discussion(
-                                                        db_clone, tx, sid, phase, text,
-                                                        mentions,
-                                                    ),
-                                                );
+                                                    let tx = event_tx.clone();
+                                                    let db_clone = db.clone();
+                                                    let phase = app.phase;
+                                                    tokio::spawn(
+                                                        backend::discussion::run_discussion(
+                                                            db_clone, tx, sid, phase, text,
+                                                            mentions,
+                                                        ),
+                                                    );
+                                                }
                                             }
                                         }
                                     }
@@ -174,7 +191,14 @@ async fn run_app(
             }
             // Receive async events from agent tasks
             Some(event) = event_rx.recv() => {
-                handle_app_event(app, event);
+                if let Some(req) = handle_app_event(app, event) {
+                    let tx = event_tx.clone();
+                    let db_clone = db.clone();
+                    let beat = app.beat_count;
+                    tokio::spawn(backend::heartbeat::run_heartbeat(
+                        db_clone, tx, req.session_id, beat, req.interjection,
+                    ));
+                }
             }
         }
 
@@ -186,7 +210,7 @@ async fn run_app(
     Ok(())
 }
 
-fn handle_app_event(app: &mut App, event: AppEvent) {
+fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> {
     match event {
         AppEvent::AgentStreamStart { agent } => {
             app.start_streaming(agent);
@@ -218,12 +242,83 @@ fn handle_app_event(app: &mut App, event: AppEvent) {
         AppEvent::ArtifactUpdated { artifact_type } => {
             app.status_message = Some(format!("Artifact updated: {artifact_type}"));
         }
+        AppEvent::HeartbeatComplete => {
+            if app.autopilot {
+                if let Some(sid) = app.session_id.clone() {
+                    app.beat_count += 1;
+                    let interjection = app.user_interjection.take();
+                    app.status_message = Some(format!("Autopilot beat #{} ...", app.beat_count));
+                    return Some(HeartbeatRequest { session_id: sid, interjection });
+                }
+            }
+        }
+        AppEvent::AutopilotPaused { reason } => {
+            app.autopilot = false;
+            app.push_message("System", &format!("Autopilot paused: {reason}"), false);
+            app.status_message = Some("Autopilot paused".into());
+        }
+        AppEvent::ArtifactDrafted { artifact_type, title } => {
+            app.push_message(
+                "System",
+                &format!("Artifact drafted: {artifact_type} \"{title}\""),
+                false,
+            );
+        }
+        AppEvent::WorkItemsCreated { count } => {
+            app.push_message("System", &format!("{count} work items created"), false);
+        }
+        AppEvent::SessionCompleted => {
+            app.autopilot = false;
+            app.push_message(
+                "System",
+                "Session complete! All planning is done. Type a new goal or /resume a session.",
+                false,
+            );
+            app.status_message = Some("Session complete".into());
+        }
         _ => {}
     }
+    None
+}
+
+/// Request to spawn a heartbeat task (returned from event handler).
+struct HeartbeatRequest {
+    session_id: String,
+    interjection: Option<String>,
 }
 
 fn handle_action(app: &mut App) {
     app.status_message = Some("Command received".into());
+}
+
+/// Toggle autopilot mode. If turning on, spawn the first heartbeat.
+fn toggle_autopilot(
+    app: &mut App,
+    db: &backend::DbConn,
+    event_tx: &mpsc::UnboundedSender<AppEvent>,
+) {
+    if app.autopilot {
+        app.autopilot = false;
+        app.status_message = Some("Autopilot disabled".into());
+    } else if let Some(sid) = app.session_id.clone() {
+        app.autopilot = true;
+        app.beat_count = 0;
+        app.status_message = Some("Autopilot enabled".into());
+        app.push_message("System", "Autopilot enabled. The PM will now drive the team.", false);
+
+        // Kick off the first heartbeat
+        let tx = event_tx.clone();
+        let db_clone = db.clone();
+        tokio::spawn(backend::heartbeat::run_heartbeat(
+            db_clone,
+            tx,
+            sid,
+            0,
+            app.user_interjection.take(),
+        ));
+    } else {
+        app.status_message = Some("No active session. Type a goal first.".into());
+    }
 }
 
 /// Truncate user's first message to use as a session goal.
