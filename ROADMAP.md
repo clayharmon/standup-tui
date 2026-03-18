@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**160 tests passing, 0 clippy warnings, 10 commits on main.**
+**165 tests passing, 0 clippy warnings, 12 commits on main.**
 
 ### Completed
 
@@ -87,17 +87,18 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ### Remaining Phases
 
-#### Phase 8: TUI Streaming & Integration
-Connect TUI to core logic.
+#### Phase 8: TUI Streaming & Integration (commit `eb72887`)
+- `actions.rs`: `Action` enum (SendMessage, StartSession, NextPhase, Export, Quit, None), `parse_command()` for slash commands (`/next-phase`, `/next`, `/export`, `/quit`, `/q`)
+- `main.rs`: updated event loop — slash command parsing before chat dispatch, `handle_action()` dispatcher, status messages with @mention targets
+- Streaming text rendering already built into chat_panel (blinking cursor on `StreamingMessage`)
+- Autocomplete already built into input_bar (Phase 6)
+- **5 new tests**
 
-- `widgets/streaming_text.rs`: partial text rendering with blinking cursor
-- Wire agent responses through `mpsc` channels to TUI event loop
-- `widgets/autocomplete.rs`: `@mention` dropdown widget
-- Input: `@` triggers autocomplete → Tab/Enter selects → mention stored in message
-- `widgets/phase_indicator.rs`: phase progress breadcrumb
-- Wire artifact panel to real artifact data from DB
-- Session startup flow: goal prompt → discovery phase → first PM routing
-- Commands: `/next-phase`, `/export`
+**Remaining integration work** (for when backend is fully wired):
+- Connect `handle_action(NextPhase)` to `session::advance_phase()`
+- Connect `handle_action(Export)` to `artifacts::export::export_session_artifacts()`
+- Wire `mpsc` channels for agent streaming events to `App::start_streaming/append_stream_chunk/finish_streaming`
+- Connect session startup flow to create DB session and enter Discovery phase
 
 #### Phase 9: Polish & Export
 - Artifact export: markdown files + oven-cli `.oven/issues/` format
