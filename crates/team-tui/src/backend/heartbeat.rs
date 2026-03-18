@@ -258,6 +258,7 @@ async fn run_heartbeat_inner(
             let _ = tx.send(AppEvent::ArtifactDrafted {
                 artifact_type: artifact_type.clone(),
                 title: wi_title,
+                content: result.output.clone(),
             });
         }
 
@@ -343,7 +344,8 @@ async fn run_heartbeat_inner(
             )
             .await?;
 
-            let _ = tx.send(AppEvent::ArtifactUpdated { artifact_type });
+            let _ = tx
+                .send(AppEvent::ArtifactUpdated { artifact_type, content: result.output.clone() });
         }
 
         PmAction::ApproveAndAdvance { work_item_id, pm_commentary } => {

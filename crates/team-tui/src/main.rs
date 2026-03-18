@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     actions::parse_command,
-    app::App,
+    app::{App, ArtifactTab},
     event::AppEvent,
     handlers::input::{InputAction, handle_key},
 };
@@ -239,7 +239,10 @@ fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> 
             app.phase = to;
             app.push_message("System", &format!("Advanced to phase: {to}"), false);
         }
-        AppEvent::ArtifactUpdated { artifact_type } => {
+        AppEvent::ArtifactUpdated { artifact_type, content } => {
+            if let Some(tab) = ArtifactTab::from_artifact_type(&artifact_type) {
+                app.artifact_contents[tab.index()] = content;
+            }
             app.status_message = Some(format!("Artifact updated: {artifact_type}"));
         }
         AppEvent::HeartbeatComplete => {
@@ -257,7 +260,10 @@ fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> 
             app.push_message("System", &format!("Autopilot paused: {reason}"), false);
             app.status_message = Some("Autopilot paused".into());
         }
-        AppEvent::ArtifactDrafted { artifact_type, title } => {
+        AppEvent::ArtifactDrafted { artifact_type, title, content } => {
+            if let Some(tab) = ArtifactTab::from_artifact_type(&artifact_type) {
+                app.artifact_contents[tab.index()] = content;
+            }
             app.push_message(
                 "System",
                 &format!("Artifact drafted: {artifact_type} \"{title}\""),
@@ -580,9 +586,60 @@ mod tests {
         let mut app = test_app();
         handle_app_event(
             &mut app,
-            AppEvent::ArtifactDrafted { artifact_type: "rfc".into(), title: "Auth RFC".into() },
+            AppEvent::ArtifactDrafted {
+                artifact_type: "rfc".into(),
+                title: "Auth RFC".into(),
+                content: "RFC content".into(),
+            },
         );
         assert!(app.messages.last().unwrap().content.contains("Auth RFC"));
+    }
+
+    #[test]
+    fn artifact_drafted_populates_tab_content() {
+        let mut app = test_app();
+        handle_app_event(
+            &mut app,
+            AppEvent::ArtifactDrafted {
+                artifact_type: "prd".into(),
+                title: "My PRD".into(),
+                content: "PRD body text".into(),
+            },
+        );
+        assert_eq!(app.artifact_contents[ArtifactTab::Prd.index()], "PRD body text");
+        // Other tabs remain empty
+        assert!(app.artifact_contents[ArtifactTab::Rfc.index()].is_empty());
+    }
+
+    #[test]
+    fn artifact_updated_replaces_tab_content() {
+        let mut app = test_app();
+        app.artifact_contents[ArtifactTab::Rfc.index()] = "old rfc".into();
+        handle_app_event(
+            &mut app,
+            AppEvent::ArtifactUpdated {
+                artifact_type: "rfc".into(),
+                content: "revised rfc".into(),
+            },
+        );
+        assert_eq!(app.artifact_contents[ArtifactTab::Rfc.index()], "revised rfc");
+    }
+
+    #[test]
+    fn artifact_event_unknown_type_no_panic() {
+        let mut app = test_app();
+        handle_app_event(
+            &mut app,
+            AppEvent::ArtifactDrafted {
+                artifact_type: "unknown".into(),
+                title: "x".into(),
+                content: "y".into(),
+            },
+        );
+        // All tabs remain empty
+        for content in &app.artifact_contents {
+            assert!(content.is_empty());
+        }
     }
 
     // -- truncate_goal tests --

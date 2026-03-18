@@ -25,12 +25,12 @@ pub enum AppEvent {
     PhaseTransition { from: Phase, to: Phase },
 
     // Artifact events
-    ArtifactUpdated { artifact_type: String },
+    ArtifactUpdated { artifact_type: String, content: String },
 
     // Heartbeat / autopilot events
     HeartbeatComplete,
     AutopilotPaused { reason: String },
-    ArtifactDrafted { artifact_type: String, title: String },
+    ArtifactDrafted { artifact_type: String, title: String, content: String },
     WorkItemsCreated { count: usize },
     SessionCompleted,
 }

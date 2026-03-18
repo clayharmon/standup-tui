@@ -64,6 +64,25 @@ impl ArtifactTab {
         }
     }
 
+    pub fn from_artifact_type(s: &str) -> Option<Self> {
+        match s {
+            "prd" => Some(Self::Prd),
+            "rfc" => Some(Self::Rfc),
+            "user_story" => Some(Self::Stories),
+            "impl_plan" => Some(Self::Plan),
+            _ => None,
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Prd => 0,
+            Self::Rfc => 1,
+            Self::Stories => 2,
+            Self::Plan => 3,
+        }
+    }
+
     pub const fn next(self) -> Self {
         match self {
             Self::Prd => Self::Rfc,
@@ -121,7 +140,7 @@ pub struct App {
 
     // Artifact state
     pub artifact_tab: ArtifactTab,
-    pub artifact_content: String,
+    pub artifact_contents: [String; 4],
     pub artifact_scroll: u16,
 
     // Agent sprites
@@ -166,7 +185,7 @@ impl App {
             session_picker_selected: 0,
 
             artifact_tab: ArtifactTab::Prd,
-            artifact_content: String::new(),
+            artifact_contents: Default::default(),
             artifact_scroll: 0,
 
             sprite_states: [SpriteState::Idle; 6],
@@ -301,6 +320,21 @@ mod tests {
         assert_eq!(tab.next().next(), ArtifactTab::Stories);
         assert_eq!(ArtifactTab::Plan.next(), ArtifactTab::Prd);
         assert_eq!(ArtifactTab::Prd.prev(), ArtifactTab::Plan);
+    }
+
+    #[test]
+    fn artifact_tab_from_artifact_type() {
+        assert_eq!(ArtifactTab::from_artifact_type("prd"), Some(ArtifactTab::Prd));
+        assert_eq!(ArtifactTab::from_artifact_type("rfc"), Some(ArtifactTab::Rfc));
+        assert_eq!(ArtifactTab::from_artifact_type("user_story"), Some(ArtifactTab::Stories));
+        assert_eq!(ArtifactTab::from_artifact_type("impl_plan"), Some(ArtifactTab::Plan));
+        assert_eq!(ArtifactTab::from_artifact_type("bogus"), None);
+    }
+
+    #[test]
+    fn artifact_tab_index_unique() {
+        let indices: Vec<usize> = ArtifactTab::ALL.iter().map(|t| t.index()).collect();
+        assert_eq!(indices, vec![0, 1, 2, 3]);
     }
 
     #[test]

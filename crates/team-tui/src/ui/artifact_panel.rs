@@ -52,14 +52,15 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(tabs, tab_area);
 
     // Render content
-    if app.artifact_content.is_empty() {
+    let content = &app.artifact_contents[app.artifact_tab.index()];
+    if content.is_empty() {
         let placeholder = Paragraph::new(Line::from(Span::styled(
             format!("No {} yet", app.artifact_tab.label()),
             Style::default().fg(Color::DarkGray),
         )));
         frame.render_widget(placeholder, content_area);
     } else {
-        let paragraph = Paragraph::new(app.artifact_content.as_str())
+        let paragraph = Paragraph::new(content.as_str())
             .wrap(Wrap { trim: false })
             .scroll((app.artifact_scroll, 0))
             .style(Style::default().fg(Color::Gray));
