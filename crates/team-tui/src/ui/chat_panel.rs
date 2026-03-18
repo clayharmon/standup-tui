@@ -98,8 +98,8 @@ fn role_color(role: &str) -> Color {
         "UX" => Color::Magenta,
         "Architect" => Color::Blue,
         "Sr. Dev" => Color::Green,
-        "Jr. Dev 1" => Color::Yellow,
-        "Jr. Dev 2" => Color::Red,
+        "Jr. Dev" => Color::Yellow,
+        "QE" => Color::Red,
         _ => Color::White,
     }
 }

@@ -12,7 +12,9 @@ pub enum AgentRole {
     Ux,
     Architect,
     SeniorDev,
+    #[serde(rename = "jr_dev", alias = "junior_dev_1")]
     JuniorDev1,
+    #[serde(rename = "qe", alias = "junior_dev_2")]
     JuniorDev2,
 }
 
@@ -26,8 +28,8 @@ impl AgentRole {
             Self::Ux => "UX",
             Self::Architect => "Architect",
             Self::SeniorDev => "Sr. Dev",
-            Self::JuniorDev1 => "Jr. Dev 1",
-            Self::JuniorDev2 => "Jr. Dev 2",
+            Self::JuniorDev1 => "Jr. Dev",
+            Self::JuniorDev2 => "QE",
         }
     }
 
@@ -49,8 +51,8 @@ impl AgentRole {
             Self::Ux => "ux",
             Self::Architect => "architect",
             Self::SeniorDev => "senior_dev",
-            Self::JuniorDev1 => "junior_dev_1",
-            Self::JuniorDev2 => "junior_dev_2",
+            Self::JuniorDev1 => "jr_dev",
+            Self::JuniorDev2 => "qe",
         }
     }
 
@@ -61,8 +63,8 @@ impl AgentRole {
             "ux" => Some(Self::Ux),
             "architect" => Some(Self::Architect),
             "senior_dev" => Some(Self::SeniorDev),
-            "junior_dev_1" => Some(Self::JuniorDev1),
-            "junior_dev_2" => Some(Self::JuniorDev2),
+            "jr_dev" | "junior_dev_1" => Some(Self::JuniorDev1),
+            "qe" | "junior_dev_2" => Some(Self::JuniorDev2),
             _ => None,
         }
     }
@@ -74,8 +76,8 @@ impl AgentRole {
             Self::Ux => "ux",
             Self::Architect => "arch",
             Self::SeniorDev => "senior",
-            Self::JuniorDev1 => "jr1",
-            Self::JuniorDev2 => "jr2",
+            Self::JuniorDev1 => "jr",
+            Self::JuniorDev2 => "qe",
         }
     }
 
@@ -122,9 +124,13 @@ impl AgentRole {
                 "hidden assumptions",
                 "documentation",
             ],
-            Self::JuniorDev2 => {
-                &["edge cases", "overlooked scenarios", "user perspective", "testing coverage"]
-            }
+            Self::JuniorDev2 => &[
+                "test coverage",
+                "bug detection",
+                "edge cases",
+                "regression testing",
+                "quality gates",
+            ],
         }
     }
 }

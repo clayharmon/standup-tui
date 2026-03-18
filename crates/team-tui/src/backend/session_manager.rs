@@ -128,8 +128,8 @@ fn agent_display_name(role: &str) -> &str {
         "ux" => "UX",
         "architect" => "Architect",
         "senior_dev" => "Sr. Dev",
-        "junior_dev_1" => "Jr. Dev 1",
-        "junior_dev_2" => "Jr. Dev 2",
+        "junior_dev_1" => "Jr. Dev",
+        "junior_dev_2" => "QE",
         "user" => "You",
         other => other,
     }
@@ -241,7 +241,7 @@ mod tests {
     #[tokio::test]
     async fn start_and_advance_session() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
 
         start_session(&db, &mut app, "Build a feature").await.unwrap();
         assert!(app.session_id.is_some());
@@ -256,7 +256,7 @@ mod tests {
     #[tokio::test]
     async fn advance_phase_with_approved_artifact() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
 
         start_session(&db, &mut app, "test").await.unwrap();
         let session_id = app.session_id.clone().unwrap();
@@ -286,7 +286,7 @@ mod tests {
     #[tokio::test]
     async fn store_and_load_messages() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
         start_session(&db, &mut app, "test").await.unwrap();
         let session_id = app.session_id.clone().unwrap();
 
@@ -314,7 +314,7 @@ mod tests {
     #[tokio::test]
     async fn export_with_no_artifacts() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
         start_session(&db, &mut app, "test").await.unwrap();
 
         let dir = tempfile::tempdir().unwrap();
@@ -325,7 +325,7 @@ mod tests {
     #[tokio::test]
     async fn export_with_artifacts() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
         start_session(&db, &mut app, "test").await.unwrap();
         let session_id = app.session_id.clone().unwrap();
 
@@ -353,7 +353,7 @@ mod tests {
     #[tokio::test]
     async fn load_artifact_content_found() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
         start_session(&db, &mut app, "test").await.unwrap();
         let session_id = app.session_id.clone().unwrap();
 
@@ -380,7 +380,7 @@ mod tests {
     #[tokio::test]
     async fn load_artifact_content_not_found() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
         start_session(&db, &mut app, "test").await.unwrap();
         let session_id = app.session_id.clone().unwrap();
 
@@ -391,7 +391,7 @@ mod tests {
     #[tokio::test]
     async fn no_session_errors() {
         let db = open_db_in_memory().unwrap();
-        let mut app = App::new();
+        let mut app = App::default();
 
         assert!(advance_phase(&db, &mut app).await.is_err());
         assert!(export_artifacts(&db, &mut app, std::path::Path::new("/tmp")).await.is_err());

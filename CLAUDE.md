@@ -68,8 +68,8 @@ tests/
 | UX | Sonnet | `ux` | `@ux` | User flows, edge cases |
 | Architect | Opus | `architect` | `@arch` | Devil's advocate, system design |
 | Senior Dev | Opus | `senior_dev` | `@senior` | Devil's advocate, implementation |
-| Junior Dev 1 | Haiku | `junior_dev_1` | `@jr1` | Clarifying questions |
-| Junior Dev 2 | Haiku | `junior_dev_2` | `@jr2` | "What about..." questions |
+| Jr. Dev | Haiku | `jr_dev` | `@jr` | Clarifying questions |
+| QE | Haiku | `qe` | `@qe` | Quality, testing, edge cases |
 
 ## Phases
 
