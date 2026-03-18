@@ -3,7 +3,7 @@ use serde::Deserialize;
 /// Events emitted from the Claude Messages API SSE stream.
 #[derive(Debug, Clone)]
 pub enum StreamEvent {
-    MessageStart { message_id: String },
+    MessageStart { message_id: String, input_tokens: u32 },
     ContentBlockDelta { index: usize, text: String },
     ContentBlockStop { index: usize },
     MessageDelta { stop_reason: Option<String>, usage: StreamUsage },
@@ -41,10 +41,20 @@ fn parse_message_start(data: &str) -> Option<StreamEvent> {
     #[derive(Deserialize)]
     struct MessageStartInner {
         id: String,
+        #[serde(default)]
+        usage: MessageStartUsage,
+    }
+    #[derive(Deserialize, Default)]
+    struct MessageStartUsage {
+        #[serde(default)]
+        input_tokens: u32,
     }
 
     let parsed: Wrapper = serde_json::from_str(data).ok()?;
-    Some(StreamEvent::MessageStart { message_id: parsed.message.id })
+    Some(StreamEvent::MessageStart {
+        message_id: parsed.message.id,
+        input_tokens: parsed.message.usage.input_tokens,
+    })
 }
 
 fn parse_content_block_delta(data: &str) -> Option<StreamEvent> {
@@ -117,8 +127,21 @@ mod tests {
     fn parse_message_start_event() {
         let data = r#"{"type":"message_start","message":{"id":"msg_123","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":100,"output_tokens":0}}}"#;
         match parse_sse_event("message_start", data) {
-            Some(StreamEvent::MessageStart { message_id }) => {
+            Some(StreamEvent::MessageStart { message_id, input_tokens }) => {
                 assert_eq!(message_id, "msg_123");
+                assert_eq!(input_tokens, 100);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_message_start_without_usage() {
+        let data = r#"{"type":"message_start","message":{"id":"msg_456"}}"#;
+        match parse_sse_event("message_start", data) {
+            Some(StreamEvent::MessageStart { message_id, input_tokens }) => {
+                assert_eq!(message_id, "msg_456");
+                assert_eq!(input_tokens, 0);
             }
             other => panic!("unexpected: {other:?}"),
         }
