@@ -28,10 +28,11 @@ pub struct AgentInvocation {
 /// Trait for running the claude CLI. Mockable for testing.
 #[cfg_attr(test, mockall::automock)]
 pub trait CommandRunner: Send + Sync {
-    /// Run claude with the given prompt and return the result.
+    /// Run claude with the given prompt, model, and working directory.
     fn run_claude(
         &self,
         prompt: &str,
+        model: &str,
         working_dir: &Path,
     ) -> impl std::future::Future<Output = anyhow::Result<AgentResult>> + Send;
 }
@@ -40,17 +41,19 @@ pub trait CommandRunner: Send + Sync {
 pub struct RealCommandRunner;
 
 impl CommandRunner for RealCommandRunner {
-    async fn run_claude(&self, prompt: &str, working_dir: &Path) -> anyhow::Result<AgentResult> {
+    async fn run_claude(
+        &self,
+        prompt: &str,
+        model: &str,
+        working_dir: &Path,
+    ) -> anyhow::Result<AgentResult> {
         use tokio::{io::AsyncWriteExt, process::Command};
 
-        tracing::info!(
-            working_dir = %working_dir.display(),
-            prompt_len = prompt.len(),
-            "spawning claude CLI"
-        );
+        tracing::info!(model, working_dir = %working_dir.display(), prompt_len = prompt.len(), "spawning claude CLI");
 
         let mut cmd = Command::new("claude");
         cmd.args(["-p", "--verbose", "--output-format", "stream-json"])
+            .args(["--model", model])
             .current_dir(working_dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -67,8 +70,11 @@ impl CommandRunner for RealCommandRunner {
 
         tracing::info!("waiting for claude response...");
 
-        // Wait for completion and collect output
-        let output = child.wait_with_output().await.context("waiting for claude")?;
+        // Wait for completion with timeout (2 minutes)
+        let output = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output())
+            .await
+            .context("claude CLI timed out after 120 seconds")?
+            .context("waiting for claude")?;
 
         let stderr_str = String::from_utf8_lossy(&output.stderr);
         if !stderr_str.is_empty() {
@@ -100,7 +106,7 @@ pub async fn invoke_agent<R: CommandRunner>(
     invocation: &AgentInvocation,
 ) -> anyhow::Result<AgentResult> {
     runner
-        .run_claude(&invocation.prompt, &invocation.working_dir)
+        .run_claude(&invocation.prompt, invocation.role.model(), &invocation.working_dir)
         .await
         .with_context(|| format!("invoking {} agent", invocation.role.display_name()))
 }
@@ -112,7 +118,7 @@ mod tests {
     #[tokio::test]
     async fn invoke_agent_with_mock() {
         let mut mock = MockCommandRunner::new();
-        mock.expect_run_claude().returning(|prompt, _dir| {
+        mock.expect_run_claude().returning(|prompt, _model, _dir| {
             let owned = prompt.to_string();
             Box::pin(async move {
                 assert!(owned.contains("test prompt"));
@@ -141,7 +147,7 @@ mod tests {
     async fn invoke_agent_propagates_error() {
         let mut mock = MockCommandRunner::new();
         mock.expect_run_claude()
-            .returning(|_, _| Box::pin(async { Err(anyhow::anyhow!("claude not found")) }));
+            .returning(|_, _, _| Box::pin(async { Err(anyhow::anyhow!("claude not found")) }));
 
         let invocation = AgentInvocation {
             role: AgentRole::Architect,
