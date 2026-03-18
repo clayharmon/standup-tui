@@ -3,5 +3,9 @@ Cargo.lock
 lcov.info
 .env
 
+# Claude Code (user-local config and temp files)
+.claude/settings.local.json
+.claude/worktrees/
+
 # Per-repo team data (created by `team` CLI)
 .team/
