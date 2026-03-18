@@ -1,7 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use team_core::agents::AgentRole;
 
-use crate::app::{App, FocusPanel};
+use crate::{
+    actions::filter_slash_commands,
+    app::{App, FocusPanel},
+};
 
 /// Result of handling a key event.
 pub enum InputAction {
@@ -20,6 +23,9 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
     // Autocomplete handling
     if app.show_autocomplete {
         return handle_autocomplete(app, key);
+    }
+    if app.show_slash_autocomplete {
+        return handle_slash_autocomplete(app, key);
     }
 
     match key.code {
@@ -55,10 +61,27 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             app.input.insert(app.cursor_pos, c);
             app.cursor_pos += 1;
 
-            // Trigger autocomplete on '@'
+            // Trigger @ mention autocomplete
             if c == '@' {
                 app.show_autocomplete = true;
                 app.autocomplete_selected = 0;
+            }
+
+            // Trigger / command autocomplete when '/' is at position 0
+            if c == '/' && app.cursor_pos == 1 {
+                app.show_slash_autocomplete = true;
+                app.slash_autocomplete_selected = 0;
+            }
+
+            // Update slash autocomplete filtering as user types
+            if app.show_slash_autocomplete {
+                let filtered = filter_slash_commands(&app.input);
+                if filtered.is_empty() {
+                    app.show_slash_autocomplete = false;
+                } else {
+                    app.slash_autocomplete_selected =
+                        app.slash_autocomplete_selected.min(filtered.len() - 1);
+                }
             }
 
             InputAction::None
@@ -78,6 +101,7 @@ fn handle_enter(app: &mut App) -> InputAction {
     app.cursor_pos = 0;
     app.mentions.clear();
     app.show_autocomplete = false;
+    app.show_slash_autocomplete = false;
 
     InputAction::Submit(text, mentions)
 }
@@ -86,6 +110,85 @@ fn handle_backspace(app: &mut App) {
     if app.cursor_pos > 0 {
         app.cursor_pos -= 1;
         app.input.remove(app.cursor_pos);
+
+        // Close slash autocomplete if we deleted back past '/'
+        if app.show_slash_autocomplete {
+            if app.input.is_empty() || !app.input.starts_with('/') {
+                app.show_slash_autocomplete = false;
+            } else {
+                let filtered = filter_slash_commands(&app.input);
+                if filtered.is_empty() {
+                    app.show_slash_autocomplete = false;
+                } else {
+                    app.slash_autocomplete_selected =
+                        app.slash_autocomplete_selected.min(filtered.len() - 1);
+                }
+            }
+        }
+    }
+}
+
+fn handle_slash_autocomplete(app: &mut App, key: KeyEvent) -> InputAction {
+    let filtered = filter_slash_commands(&app.input);
+    if filtered.is_empty() {
+        app.show_slash_autocomplete = false;
+        return handle_key(app, key);
+    }
+
+    match key.code {
+        KeyCode::Up => {
+            if app.slash_autocomplete_selected > 0 {
+                app.slash_autocomplete_selected -= 1;
+            } else {
+                app.slash_autocomplete_selected = filtered.len() - 1;
+            }
+            InputAction::None
+        }
+        KeyCode::Down => {
+            app.slash_autocomplete_selected =
+                (app.slash_autocomplete_selected + 1) % filtered.len();
+            InputAction::None
+        }
+        KeyCode::Enter | KeyCode::Tab => {
+            if let Some(cmd) = filtered.get(app.slash_autocomplete_selected) {
+                app.input = cmd.name.to_string();
+                app.cursor_pos = app.input.len();
+            }
+            app.show_slash_autocomplete = false;
+            if key.code == KeyCode::Enter {
+                // Submit the command immediately
+                handle_enter(app)
+            } else {
+                InputAction::None
+            }
+        }
+        KeyCode::Esc => {
+            app.show_slash_autocomplete = false;
+            InputAction::None
+        }
+        KeyCode::Char(c) => {
+            // Keep typing into the input and re-filter
+            app.show_slash_autocomplete = false;
+            app.input.insert(app.cursor_pos, c);
+            app.cursor_pos += 1;
+
+            let new_filtered = filter_slash_commands(&app.input);
+            if !new_filtered.is_empty() {
+                app.show_slash_autocomplete = true;
+                app.slash_autocomplete_selected =
+                    app.slash_autocomplete_selected.min(new_filtered.len() - 1);
+            }
+            InputAction::None
+        }
+        KeyCode::Backspace => {
+            app.show_slash_autocomplete = false;
+            handle_backspace(app);
+            InputAction::None
+        }
+        _ => {
+            app.show_slash_autocomplete = false;
+            handle_key(app, key)
+        }
     }
 }
 
@@ -246,5 +349,100 @@ mod tests {
         assert_eq!(app.cursor_pos, 1);
         handle_key(&mut app, key(KeyCode::Right));
         assert_eq!(app.cursor_pos, 2);
+    }
+
+    #[test]
+    fn slash_triggers_autocomplete_at_start() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(app.show_slash_autocomplete);
+    }
+
+    #[test]
+    fn slash_does_not_trigger_mid_input() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('a')));
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(!app.show_slash_autocomplete);
+    }
+
+    #[test]
+    fn slash_autocomplete_filters_on_typing() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(app.show_slash_autocomplete);
+
+        // Type 'q' — only /quit matches
+        handle_key(&mut app, key(KeyCode::Char('q')));
+        assert!(app.show_slash_autocomplete);
+        let filtered = filter_slash_commands(&app.input);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "/quit");
+    }
+
+    #[test]
+    fn slash_autocomplete_closes_on_no_match() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        handle_key(&mut app, key(KeyCode::Char('z')));
+        handle_key(&mut app, key(KeyCode::Char('z')));
+        assert!(!app.show_slash_autocomplete);
+    }
+
+    #[test]
+    fn slash_autocomplete_navigate_and_select() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(app.show_slash_autocomplete);
+
+        // Navigate down
+        handle_key(&mut app, key(KeyCode::Down));
+        assert_eq!(app.slash_autocomplete_selected, 1);
+
+        // Navigate up wraps
+        handle_key(&mut app, key(KeyCode::Up));
+        assert_eq!(app.slash_autocomplete_selected, 0);
+
+        // Tab selects and fills input
+        handle_key(&mut app, key(KeyCode::Tab));
+        assert!(!app.show_slash_autocomplete);
+        assert!(app.input.starts_with('/'));
+    }
+
+    #[test]
+    fn slash_autocomplete_enter_submits() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+
+        // Navigate to /quit (last item)
+        for _ in 0..5 {
+            handle_key(&mut app, key(KeyCode::Down));
+        }
+
+        match handle_key(&mut app, key(KeyCode::Enter)) {
+            InputAction::Submit(text, _) => {
+                assert_eq!(text, "/quit");
+            }
+            _ => panic!("expected Submit"),
+        }
+    }
+
+    #[test]
+    fn slash_autocomplete_esc_closes() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(app.show_slash_autocomplete);
+        handle_key(&mut app, key(KeyCode::Esc));
+        assert!(!app.show_slash_autocomplete);
+    }
+
+    #[test]
+    fn slash_autocomplete_backspace_closes_when_empty() {
+        let mut app = App::default();
+        handle_key(&mut app, key(KeyCode::Char('/')));
+        assert!(app.show_slash_autocomplete);
+        handle_key(&mut app, key(KeyCode::Backspace));
+        assert!(!app.show_slash_autocomplete);
+        assert!(app.input.is_empty());
     }
 }

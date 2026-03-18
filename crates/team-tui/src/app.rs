@@ -137,6 +137,8 @@ pub struct App {
     pub mentions: Vec<AgentRole>,
     pub show_autocomplete: bool,
     pub autocomplete_selected: usize,
+    pub show_slash_autocomplete: bool,
+    pub slash_autocomplete_selected: usize,
 
     // Session picker state
     pub show_session_picker: bool,
@@ -184,6 +186,8 @@ impl App {
             mentions: Vec::new(),
             show_autocomplete: false,
             autocomplete_selected: 0,
+            show_slash_autocomplete: false,
+            slash_autocomplete_selected: 0,
 
             show_session_picker: false,
             session_list: Vec::new(),

@@ -89,6 +89,54 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     if app.show_autocomplete {
         render_autocomplete(frame, app, area);
     }
+    if app.show_slash_autocomplete {
+        render_slash_autocomplete(frame, app, area);
+    }
+}
+
+fn render_slash_autocomplete(frame: &mut Frame, app: &App, input_area: Rect) {
+    let filtered = crate::actions::filter_slash_commands(&app.input);
+    if filtered.is_empty() {
+        return;
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    let popup_height = filtered.len() as u16 + 2;
+    let popup_width = 36u16;
+
+    let popup_area = Rect {
+        x: input_area.x + 1,
+        y: input_area.y.saturating_sub(popup_height),
+        width: popup_width.min(input_area.width),
+        height: popup_height,
+    };
+
+    frame.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Color::Yellow))
+        .title(" Commands ");
+
+    let inner = block.inner(popup_area);
+    frame.render_widget(block, popup_area);
+
+    let lines: Vec<Line> = filtered
+        .iter()
+        .enumerate()
+        .map(|(i, cmd)| {
+            let style = if i == app.slash_autocomplete_selected {
+                Style::default().fg(Color::Black).bg(Color::Yellow)
+            } else {
+                Style::default().fg(Color::White)
+            };
+            Line::from(Span::styled(format!(" {:<10} {}", cmd.name, cmd.description), style))
+        })
+        .collect();
+
+    let paragraph = Paragraph::new(lines);
+    frame.render_widget(paragraph, inner);
 }
 
 fn render_autocomplete(frame: &mut Frame, app: &App, input_area: Rect) {

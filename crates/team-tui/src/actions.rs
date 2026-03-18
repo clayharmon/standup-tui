@@ -33,6 +33,28 @@ pub enum Action {
     None,
 }
 
+/// A slash command with its canonical name and description for autocomplete display.
+pub struct SlashCommand {
+    pub name: &'static str,
+    pub description: &'static str,
+}
+
+/// All available slash commands, in display order.
+pub const SLASH_COMMANDS: &[SlashCommand] = &[
+    SlashCommand { name: "/auto", description: "Toggle autopilot mode" },
+    SlashCommand { name: "/pause", description: "Pause autopilot" },
+    SlashCommand { name: "/next", description: "Advance to next phase" },
+    SlashCommand { name: "/export", description: "Export artifacts to disk" },
+    SlashCommand { name: "/resume", description: "Resume a previous session" },
+    SlashCommand { name: "/quit", description: "Exit the application" },
+];
+
+/// Return slash commands whose name starts with the given prefix.
+pub fn filter_slash_commands(prefix: &str) -> Vec<&'static SlashCommand> {
+    let lower = prefix.to_ascii_lowercase();
+    SLASH_COMMANDS.iter().filter(|cmd| cmd.name.starts_with(&lower)).collect()
+}
+
 /// Parse slash commands from user input.
 /// Returns `Some(Action)` if the input is a recognized command, `None` otherwise.
 pub fn parse_command(input: &str) -> Option<Action> {
@@ -116,5 +138,38 @@ mod tests {
     #[test]
     fn parse_with_whitespace() {
         assert!(matches!(parse_command("  /next-phase  "), Some(Action::NextPhase)));
+    }
+
+    #[test]
+    fn filter_slash_commands_all() {
+        let all = filter_slash_commands("/");
+        assert_eq!(all.len(), SLASH_COMMANDS.len());
+    }
+
+    #[test]
+    fn filter_slash_commands_prefix() {
+        let filtered = filter_slash_commands("/au");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "/auto");
+    }
+
+    #[test]
+    fn filter_slash_commands_partial() {
+        let filtered = filter_slash_commands("/pa");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "/pause");
+    }
+
+    #[test]
+    fn filter_slash_commands_no_match() {
+        let filtered = filter_slash_commands("/zzz");
+        assert!(filtered.is_empty());
+    }
+
+    #[test]
+    fn filter_slash_commands_case_insensitive() {
+        let filtered = filter_slash_commands("/AU");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "/auto");
     }
 }
