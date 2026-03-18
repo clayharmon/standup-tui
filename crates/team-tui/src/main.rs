@@ -43,6 +43,13 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    // Handle `team ceo` subcommand: run CEO agent in CLI mode (no TUI)
+    if std::env::args().nth(1).as_deref() == Some("ceo") {
+        let db = backend::open_db().context("opening database")?;
+        let embedder = backend::embedder::create_embedder();
+        return backend::ceo::run_ceo(&db, embedder.as_ref()).await;
+    }
+
     // Handle --prefetch: download embedding model and exit
     if std::env::args().any(|a| a == "--prefetch") {
         eprintln!("Downloading embedding model...");

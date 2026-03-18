@@ -35,9 +35,13 @@ crates/
   team-core/
     src/agents/mod.rs           AgentRole enum (6 members), expertise, model tiers, mention names
     src/agents/prompts.rs       build_system_prompt() via askama, phase_context()
+    src/ceo/mod.rs              CEO meta-agent module
+    src/ceo/ideas.rs            Idea file types, frontmatter parsing, sequential numbering
+    src/ceo/prompts.rs          CEO prompt builder, artifact summary loader
     src/config/mod.rs           Config (TOML), load(), validate(), effective_model()
     src/phases/mod.rs           Phase enum, state machine (next, can_transition_to)
     templates/agents/           6 system prompt templates (pm, ux, architect, senior_dev, jr1, jr2)
+    templates/ceo/              CEO system prompt template
     templates/phases/           4 phase context templates (discovery, rfc, user_stories, impl_plan)
   team-tui/
     src/main.rs                 Entry point, terminal setup, event loop, panic hook
@@ -55,6 +59,7 @@ crates/
     src/sprites/mod.rs          SpriteFrame, SpriteSheet, render_halfblock()
     src/sprites/data.rs         6x6 pixel art for all 6 agents (2-frame bounce)
     src/backend/mod.rs          DbConn type, open_db/open_db_in_memory, export_dir
+    src/backend/ceo.rs          CEO CLI runner: streaming display, memory extraction
     src/backend/session_manager.rs  Async session lifecycle, message persistence, export
 tests/
   common/mod.rs                 Shared test helpers (stub)
@@ -70,6 +75,16 @@ tests/
 | Senior Dev | Opus | `senior_dev` | `@senior` | Devil's advocate, implementation |
 | Jr. Dev | Haiku | `jr_dev` | `@jr` | Clarifying questions |
 | QE | Haiku | `qe` | `@qe` | Quality, testing, edge cases |
+
+## CEO Agent
+
+Meta-agent that generates strategic product ideas. Not part of the 6-person team — runs separately via `team ceo` CLI subcommand.
+
+- **Model**: Sonnet
+- **DB memory key**: `"ceo"` (plain string, not an `AgentRole` variant)
+- **Tools**: Read, Glob, Grep, WebSearch, WebFetch, Write, Bash
+- **Output**: Numbered idea files in `.team/ideas/NNN-slug.md` with `+++` TOML frontmatter
+- **Streaming**: Parses `stream-json` line by line, prints text and tool indicators to stdout
 
 ## Phases
 
@@ -134,7 +149,7 @@ In-memory DB for tests: `team_db::open_in_memory()`.
 - **TUI tests**: `ratatui::backend::TestBackend` for widget rendering assertions.
 - **Test runner**: cargo-nextest.
 - **Coverage**: cargo-llvm-cov, 85% line coverage minimum.
-- **Current count**: 245 tests (54 db + 18 api + 114 core + 59 tui).
+- **Current count**: 326 tests.
 
 ## CI pipeline
 
