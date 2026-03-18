@@ -280,7 +280,8 @@ async fn run_heartbeat_inner(
                 recent_messages: &recent,
             })?;
 
-            // Invoke the drafting agent
+            // Invoke the drafting agent (downgrade opus roles to sonnet for doc writing)
+            let drafting_model = if role.model() == "opus" { Some("sonnet") } else { None };
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
             let result = team_core::orchestrator::invoke::invoke_agent(
                 &runner,
@@ -288,7 +289,7 @@ async fn run_heartbeat_inner(
                     role,
                     prompt: draft_prompt,
                     working_dir: working_dir.clone(),
-                    model_override: None,
+                    model_override: drafting_model,
                 },
             )
             .await
@@ -384,6 +385,8 @@ async fn run_heartbeat_inner(
                  Output only the revised document, no explanation."
             );
 
+            // Downgrade opus roles to sonnet for doc revision
+            let revision_model = if role.model() == "opus" { Some("sonnet") } else { None };
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
             let result = team_core::orchestrator::invoke::invoke_agent(
                 &runner,
@@ -391,7 +394,7 @@ async fn run_heartbeat_inner(
                     role,
                     prompt: revision_prompt,
                     working_dir: working_dir.clone(),
-                    model_override: None,
+                    model_override: revision_model,
                 },
             )
             .await
