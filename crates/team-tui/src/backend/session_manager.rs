@@ -85,9 +85,9 @@ pub async fn list_sessions(db: &DbConn) -> anyhow::Result<Vec<SessionEntry>> {
         .collect())
 }
 
-/// Resume a previous session. Loads session state and message history into app.
+/// Resume a previous session. Loads session state, message history, and artifacts into app.
 pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> anyhow::Result<()> {
-    let (session, messages, cost) = {
+    let (session, messages, cost, artifacts) = {
         let conn = db.lock().await;
         let session = team_db::sessions::get(&conn, session_id)
             .context("getting session")?
@@ -96,7 +96,19 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
             team_db::messages::get_by_session(&conn, session_id).context("loading messages")?;
         let cost =
             team_db::cost_log::total_by_session(&conn, session_id).context("loading cost")?;
-        (session, messages, cost)
+
+        // Load latest artifact for each type
+        let mut artifact_contents: [String; 4] = Default::default();
+        for tab in crate::app::ArtifactTab::ALL {
+            if let Some(artifact) =
+                team_db::artifacts::get_latest_by_type(&conn, session_id, tab.artifact_type())
+                    .context("loading artifact")?
+            {
+                artifact_contents[tab.index()] = artifact.content;
+            }
+        }
+
+        (session, messages, cost, artifact_contents)
     };
 
     let phase: team_core::phases::Phase =
@@ -105,6 +117,9 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
     app.session_id = Some(session.id);
     app.phase = phase;
     app.session_cost = cost;
+    app.artifact_contents = artifacts;
+    app.artifact_tab = artifact_tab_for_phase(phase);
+    app.artifact_scroll = 0;
     app.messages.clear();
 
     for msg in &messages {
@@ -120,6 +135,16 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
     app.chat_scroll = 0;
     app.status_message = Some(format!("Resumed session — Phase: {phase}"));
     Ok(())
+}
+
+/// Map a phase to the artifact tab it produces.
+const fn artifact_tab_for_phase(phase: team_core::phases::Phase) -> crate::app::ArtifactTab {
+    match phase {
+        team_core::phases::Phase::Discovery => crate::app::ArtifactTab::Prd,
+        team_core::phases::Phase::Rfc => crate::app::ArtifactTab::Rfc,
+        team_core::phases::Phase::UserStories => crate::app::ArtifactTab::Stories,
+        team_core::phases::Phase::ImplPlan => crate::app::ArtifactTab::Plan,
+    }
 }
 
 fn agent_display_name(role: &str) -> &str {
@@ -389,6 +414,88 @@ mod tests {
 
         let content = load_artifact_content(&db, &session_id, "rfc").await.unwrap();
         assert!(content.is_none());
+    }
+
+    #[tokio::test]
+    async fn resume_restores_artifacts_and_phase() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "test artifacts").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Create a PRD and an RFC, approve the PRD so we can advance
+        {
+            let conn = db.lock().await;
+            let prd_id = team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "PRD",
+                    content: "# Product Requirements",
+                    phase: "discovery",
+                    created_by: "pm",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+            team_db::artifacts::update_status(&conn, prd_id, "approved").unwrap();
+            team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "rfc",
+                    title: "RFC",
+                    content: "# Technical RFC",
+                    phase: "rfc",
+                    created_by: "architect",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        // Advance to RFC phase
+        advance_phase(&db, &mut app).await.unwrap();
+        assert_eq!(app.phase, team_core::phases::Phase::Rfc);
+
+        // Resume into a fresh app
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, team_core::phases::Phase::Rfc);
+        assert_eq!(fresh_app.artifact_tab, crate::app::ArtifactTab::Rfc);
+        assert_eq!(fresh_app.artifact_contents[0], "# Product Requirements");
+        assert_eq!(fresh_app.artifact_contents[1], "# Technical RFC");
+        assert!(fresh_app.artifact_contents[2].is_empty());
+        assert!(fresh_app.artifact_contents[3].is_empty());
+    }
+
+    #[tokio::test]
+    async fn resume_with_no_artifacts_leaves_contents_empty() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "empty session").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, team_core::phases::Phase::Discovery);
+        assert_eq!(fresh_app.artifact_tab, crate::app::ArtifactTab::Prd);
+        assert!(fresh_app.artifact_contents.iter().all(String::is_empty));
+    }
+
+    #[test]
+    fn artifact_tab_for_phase_mapping() {
+        use team_core::phases::Phase;
+
+        use crate::app::ArtifactTab;
+
+        assert_eq!(artifact_tab_for_phase(Phase::Discovery), ArtifactTab::Prd);
+        assert_eq!(artifact_tab_for_phase(Phase::Rfc), ArtifactTab::Rfc);
+        assert_eq!(artifact_tab_for_phase(Phase::UserStories), ArtifactTab::Stories);
+        assert_eq!(artifact_tab_for_phase(Phase::ImplPlan), ArtifactTab::Plan);
     }
 
     #[tokio::test]
