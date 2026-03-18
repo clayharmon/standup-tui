@@ -439,19 +439,7 @@ fn build_artifact_summary(conn: &rusqlite::Connection, session_id: &str) -> anyh
     }
 
     let mut summary = String::new();
-    // Deduplicate to latest version per type
-    let mut latest: std::collections::HashMap<String, &team_db::artifacts::Artifact> =
-        std::collections::HashMap::new();
-    for artifact in &artifacts {
-        latest
-            .entry(artifact.artifact_type.clone())
-            .and_modify(|existing| {
-                if artifact.version > existing.version {
-                    *existing = artifact;
-                }
-            })
-            .or_insert(artifact);
-    }
+    let latest = team_db::artifacts::latest_by_type(&artifacts);
 
     for artifact in latest.values() {
         use std::fmt::Write;

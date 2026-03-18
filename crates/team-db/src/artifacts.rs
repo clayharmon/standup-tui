@@ -141,6 +141,22 @@ pub fn update_status(conn: &Connection, id: i64, status: &str) -> anyhow::Result
     Ok(())
 }
 
+/// Deduplicate a list of artifacts, keeping only the latest version of each type.
+pub fn latest_by_type(artifacts: &[Artifact]) -> std::collections::HashMap<&str, &Artifact> {
+    let mut latest: std::collections::HashMap<&str, &Artifact> = std::collections::HashMap::new();
+    for artifact in artifacts {
+        latest
+            .entry(&artifact.artifact_type)
+            .and_modify(|existing| {
+                if artifact.version > existing.version {
+                    *existing = artifact;
+                }
+            })
+            .or_insert(artifact);
+    }
+    latest
+}
+
 fn row_to_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<Artifact> {
     Ok(Artifact {
         id: row.get(0)?,
@@ -257,5 +273,35 @@ mod tests {
     fn update_status_nonexistent_fails() {
         let conn = setup();
         assert!(update_status(&conn, 999, "approved").is_err());
+    }
+
+    #[test]
+    fn latest_by_type_keeps_highest_version() {
+        let conn = setup();
+        let v1_id = create(&conn, &new_artifact()).unwrap();
+        create_revision(&conn, v1_id, "v2", "pm").unwrap();
+        create(
+            &conn,
+            &NewArtifact {
+                artifact_type: "rfc",
+                title: "RFC",
+                content: "rfc v1",
+                ..new_artifact()
+            },
+        )
+        .unwrap();
+
+        let all = list_by_session(&conn, "s1").unwrap();
+        let latest = latest_by_type(&all);
+
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest["prd"].version, 2);
+        assert_eq!(latest["rfc"].version, 1);
+    }
+
+    #[test]
+    fn latest_by_type_empty_input() {
+        let latest = latest_by_type(&[]);
+        assert!(latest.is_empty());
     }
 }
