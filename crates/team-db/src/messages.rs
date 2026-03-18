@@ -1,0 +1,168 @@
+use anyhow::Context;
+use rusqlite::{Connection, params};
+
+#[derive(Debug, Clone)]
+pub struct Message {
+    pub id: i64,
+    pub session_id: String,
+    pub role: String,
+    pub content: String,
+    pub phase: String,
+    pub cost_usd: f64,
+    pub model: Option<String>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub created_at: String,
+}
+
+pub struct NewMessage<'a> {
+    pub session_id: &'a str,
+    pub role: &'a str,
+    pub content: &'a str,
+    pub phase: &'a str,
+    pub cost_usd: f64,
+    pub model: Option<&'a str>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+}
+
+pub fn insert(conn: &Connection, msg: &NewMessage<'_>) -> anyhow::Result<i64> {
+    conn.execute(
+        "INSERT INTO messages (session_id, role, content, phase, cost_usd, model, input_tokens, output_tokens)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            msg.session_id,
+            msg.role,
+            msg.content,
+            msg.phase,
+            msg.cost_usd,
+            msg.model,
+            msg.input_tokens,
+            msg.output_tokens,
+        ],
+    )
+    .context("inserting message")?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn get_by_session(conn: &Connection, session_id: &str) -> anyhow::Result<Vec<Message>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, session_id, role, content, phase, cost_usd, model, input_tokens, output_tokens, created_at
+             FROM messages WHERE session_id = ?1 ORDER BY id ASC",
+        )
+        .context("preparing messages query")?;
+
+    let rows = stmt.query_map(params![session_id], row_to_message).context("querying messages")?;
+
+    rows.collect::<Result<Vec<_>, _>>().context("collecting messages")
+}
+
+pub fn get_recent(conn: &Connection, session_id: &str, limit: u32) -> anyhow::Result<Vec<Message>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, session_id, role, content, phase, cost_usd, model, input_tokens, output_tokens, created_at
+             FROM messages WHERE session_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )
+        .context("preparing recent messages query")?;
+
+    let mut rows: Vec<Message> = stmt
+        .query_map(params![session_id, limit], row_to_message)
+        .context("querying recent messages")?
+        .collect::<Result<Vec<_>, _>>()
+        .context("collecting recent messages")?;
+
+    rows.reverse();
+    Ok(rows)
+}
+
+pub fn count_by_session(conn: &Connection, session_id: &str) -> anyhow::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
+        params![session_id],
+        |row| row.get(0),
+    )
+    .context("counting messages")
+}
+
+fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        role: row.get(2)?,
+        content: row.get(3)?,
+        phase: row.get(4)?,
+        cost_usd: row.get(5)?,
+        model: row.get(6)?,
+        input_tokens: row.get(7)?,
+        output_tokens: row.get(8)?,
+        created_at: row.get(9)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::open_in_memory;
+
+    fn setup() -> Connection {
+        let conn = open_in_memory().unwrap();
+        crate::sessions::create(&conn, "s1", "test goal").unwrap();
+        conn
+    }
+
+    fn new_msg<'a>(role: &'a str, content: &'a str) -> NewMessage<'a> {
+        NewMessage {
+            session_id: "s1",
+            role,
+            content,
+            phase: "discovery",
+            cost_usd: 0.01,
+            model: Some("claude-sonnet-4-20250514"),
+            input_tokens: 100,
+            output_tokens: 50,
+        }
+    }
+
+    #[test]
+    fn insert_and_get() {
+        let conn = setup();
+        let id = insert(&conn, &new_msg("pm", "Hello team")).unwrap();
+        assert!(id > 0);
+
+        let msgs = get_by_session(&conn, "s1").unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].role, "pm");
+        assert_eq!(msgs[0].content, "Hello team");
+    }
+
+    #[test]
+    fn get_recent_returns_limited_in_order() {
+        let conn = setup();
+        for i in 0..5 {
+            insert(&conn, &new_msg("pm", &format!("msg {i}"))).unwrap();
+        }
+
+        let recent = get_recent(&conn, "s1", 3).unwrap();
+        assert_eq!(recent.len(), 3);
+        assert_eq!(recent[0].content, "msg 2");
+        assert_eq!(recent[2].content, "msg 4");
+    }
+
+    #[test]
+    fn count_by_session_correct() {
+        let conn = setup();
+        assert_eq!(count_by_session(&conn, "s1").unwrap(), 0);
+
+        insert(&conn, &new_msg("user", "hi")).unwrap();
+        insert(&conn, &new_msg("pm", "hello")).unwrap();
+        assert_eq!(count_by_session(&conn, "s1").unwrap(), 2);
+    }
+
+    #[test]
+    fn foreign_key_enforced() {
+        let conn = open_in_memory().unwrap();
+        let result = insert(&conn, &new_msg("pm", "orphan"));
+        assert!(result.is_err());
+    }
+}
