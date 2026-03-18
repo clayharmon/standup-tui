@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 anyhow.workspace = true
 askama.workspace = true
+rusqlite.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 dirs.workspace = true
