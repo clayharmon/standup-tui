@@ -1,13 +1,16 @@
 use std::{fmt::Write, path::Path};
 
 use anyhow::Context;
-use team_api::types::CostInfo;
+use team_api::{
+    embeddings::{EmbedInputType, RealVoyageClient, VoyageClient},
+    types::CostInfo,
+};
 use team_core::{
     agents::{AgentRole, prompts},
     config::MemoryConfig,
-    memory,
+    memory::{self, extraction},
     orchestrator::{
-        invoke::{AgentInvocation, RealCommandRunner},
+        invoke::{AgentInvocation, CommandRunner, RealCommandRunner},
         routing::{self, RecentMessage},
     },
     phases::Phase,
@@ -123,6 +126,7 @@ async fn run_discussion_inner(
     }
 
     // 6. Invoke each selected speaker
+    let voyage = super::create_voyage_client();
     let speakers = decision.speaker_roles();
     tracing::info!(?speakers, "invoking speakers");
     for role in speakers {
@@ -140,6 +144,7 @@ async fn run_discussion_inner(
             user_message,
             &recent,
             &working_dir,
+            voyage.as_ref(),
         )
         .await
         {
@@ -164,13 +169,36 @@ pub async fn invoke_speaker(
     user_message: &str,
     recent: &[RecentMessage],
     working_dir: &Path,
+    voyage: Option<&RealVoyageClient>,
 ) -> anyhow::Result<()> {
+    // Embed query for semantic retrieval (async, no DB lock needed)
+    let query_embedding = if let Some(v) = voyage {
+        match v.embed(&[user_message.to_string()], EmbedInputType::Query).await {
+            Ok(embs) => embs.into_iter().next(),
+            Err(e) => {
+                tracing::warn!("query embedding failed, falling back to text-only: {e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     // Build system prompt with memories and artifacts
     let (memories_prompt, artifacts_prompt) = {
         let conn = db.lock().await;
         let config = MemoryConfig::default();
-        let memories =
-            memory::retrieve_memories_text_only(&conn, &[role.db_key(), "shared"], 8, &config)?;
+        let memories = if let Some(ref embedding) = query_embedding {
+            memory::retrieve_memories_semantic(
+                &conn,
+                embedding,
+                &[role.db_key(), "shared"],
+                8,
+                &config,
+            )?
+        } else {
+            memory::retrieve_memories_text_only(&conn, &[role.db_key(), "shared"], 8, &config)?
+        };
         let prompt_memories = memory::memories_to_prompt(&memories);
         let artifacts = team_core::artifacts::artifacts_for_prompt(&conn, session_id)?;
         (prompt_memories, artifacts)
@@ -238,5 +266,95 @@ pub async fn invoke_speaker(
     )
     .await?;
 
+    // Extract and store memories from the response (best-effort)
+    extract_and_store_memories(
+        db,
+        runner,
+        voyage,
+        session_id,
+        role,
+        user_message,
+        &result.output,
+        working_dir,
+    )
+    .await;
+
     Ok(())
+}
+
+/// Extract memories from an agent response via Haiku, then store with embeddings.
+///
+/// Failures are logged but never propagate — memory extraction is best-effort
+/// and must not block the discussion flow.
+#[allow(clippy::too_many_arguments)]
+async fn extract_and_store_memories(
+    db: &DbConn,
+    runner: &RealCommandRunner,
+    voyage: Option<&RealVoyageClient>,
+    session_id: &str,
+    role: AgentRole,
+    user_message: &str,
+    agent_response: &str,
+    working_dir: &Path,
+) {
+    // 1. Build extraction prompt and invoke Haiku
+    let prompt = extraction::build_extraction_prompt(role.db_key(), user_message, agent_response);
+    let result = match runner.run_claude(&prompt, "haiku", working_dir).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("memory extraction call failed: {e:#}");
+            return;
+        }
+    };
+
+    let extracted = extraction::parse_extraction_response(&result.output);
+    if extracted.is_empty() {
+        return;
+    }
+
+    let new_memories = extraction::to_memory_params(&extracted, role.db_key(), Some(session_id));
+    if new_memories.is_empty() {
+        return;
+    }
+
+    tracing::info!(
+        agent = role.db_key(),
+        count = new_memories.len(),
+        "extracted memories from response"
+    );
+
+    // 2. Batch-embed all extracted memory contents
+    let contents: Vec<String> = new_memories.iter().map(|m| m.content.clone()).collect();
+    let embeddings = if let Some(v) = voyage {
+        match v.embed(&contents, EmbedInputType::Document).await {
+            Ok(embs) => Some(embs),
+            Err(e) => {
+                tracing::warn!("batch embedding failed: {e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    // 3. Store each memory + its embedding
+    let conn = db.lock().await;
+    for (i, params) in new_memories.iter().enumerate() {
+        match memory::store_memory(&conn, params) {
+            Ok(memory_id) => {
+                if let Some(ref embs) = embeddings {
+                    if let Some(embedding) = embs.get(i) {
+                        if let Err(e) =
+                            team_db::memories::insert_embedding(&conn, memory_id, embedding)
+                        {
+                            tracing::warn!(
+                                "failed to store embedding for memory {memory_id}: {e:#}"
+                            );
+                        }
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("failed to store extracted memory: {e:#}"),
+        }
+    }
 }

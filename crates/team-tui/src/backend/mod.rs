@@ -31,3 +31,12 @@ pub fn open_db_in_memory() -> anyhow::Result<DbConn> {
 pub fn exports_dir() -> anyhow::Result<PathBuf> {
     team_core::config::Config::exports_dir()
 }
+
+/// Create a Voyage embedding client if `VOYAGE_API_KEY` is set.
+///
+/// Returns `None` when the key is missing — memory storage/retrieval will
+/// gracefully fall back to text-only mode.
+pub fn create_voyage_client() -> Option<team_api::embeddings::RealVoyageClient> {
+    let api_key = std::env::var("VOYAGE_API_KEY").ok()?;
+    Some(team_api::embeddings::RealVoyageClient::new(api_key, "voyage-3".to_string()))
+}

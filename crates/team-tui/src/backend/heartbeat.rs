@@ -137,6 +137,7 @@ async fn run_heartbeat_inner(
             });
 
             // Invoke each speaker
+            let voyage = super::create_voyage_client();
             let roles: Vec<AgentRole> =
                 speakers.iter().filter_map(|s| AgentRole::from_db_key(s)).collect();
             for role in roles {
@@ -153,6 +154,7 @@ async fn run_heartbeat_inner(
                     &commentary_text,
                     &recent,
                     &working_dir,
+                    voyage.as_ref(),
                 )
                 .await
                 {
