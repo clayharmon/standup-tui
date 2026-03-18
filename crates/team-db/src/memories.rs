@@ -143,7 +143,54 @@ pub fn update_access(conn: &Connection, id: i64) -> anyhow::Result<()> {
 
 pub fn delete(conn: &Connection, id: i64) -> anyhow::Result<()> {
     conn.execute("DELETE FROM memories WHERE id = ?1", params![id]).context("deleting memory")?;
+    conn.execute("DELETE FROM memory_vectors WHERE memory_id = ?1", params![id])
+        .context("deleting memory vector")?;
     Ok(())
+}
+
+/// Store an embedding vector for a memory.
+pub fn insert_embedding(
+    conn: &Connection,
+    memory_id: i64,
+    embedding: &[f32],
+) -> anyhow::Result<()> {
+    let blob = embedding_to_blob(embedding);
+    conn.execute(
+        "INSERT INTO memory_vectors (memory_id, embedding) VALUES (?1, ?2)",
+        params![memory_id, blob],
+    )
+    .context("inserting memory embedding")?;
+    Ok(())
+}
+
+/// Search for memories similar to a query embedding using KNN.
+/// Returns (`memory_id`, distance) pairs ordered by similarity.
+pub fn search_similar(
+    conn: &Connection,
+    query_embedding: &[f32],
+    limit: u32,
+) -> anyhow::Result<Vec<(i64, f64)>> {
+    let blob = embedding_to_blob(query_embedding);
+    let mut stmt = conn
+        .prepare(
+            "SELECT memory_id, distance
+             FROM memory_vectors
+             WHERE embedding MATCH ?1
+               AND k = ?2
+             ORDER BY distance",
+        )
+        .context("preparing vector search")?;
+
+    let rows = stmt
+        .query_map(params![blob, limit], |row| Ok((row.get(0)?, row.get(1)?)))
+        .context("querying similar memories")?;
+
+    rows.collect::<Result<Vec<_>, _>>().context("collecting similar memories")
+}
+
+/// Convert f32 embedding to byte blob for sqlite-vec.
+fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
+    embedding.iter().flat_map(|f| f.to_le_bytes()).collect()
 }
 
 fn row_to_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<Memory> {
@@ -265,5 +312,55 @@ mod tests {
 
         let memory = get(&conn, id).unwrap().unwrap();
         assert!(memory.session_id.is_none());
+    }
+
+    #[test]
+    fn insert_and_search_embedding() {
+        let conn = setup();
+        let id1 = insert(&conn, &new_memory("pm", "REST API design")).unwrap();
+        let id2 = insert(&conn, &new_memory("pm", "database schema")).unwrap();
+
+        // Create simple embeddings: [1,0,0,...] and [0,1,0,...]
+        let mut emb1 = vec![0.0f32; 1024];
+        emb1[0] = 1.0;
+        let mut emb2 = vec![0.0f32; 1024];
+        emb2[1] = 1.0;
+
+        insert_embedding(&conn, id1, &emb1).unwrap();
+        insert_embedding(&conn, id2, &emb2).unwrap();
+
+        // Search with query similar to emb1
+        let mut query = vec![0.0f32; 1024];
+        query[0] = 0.9;
+        query[1] = 0.1;
+
+        let results = search_similar(&conn, &query, 2).unwrap();
+        assert_eq!(results.len(), 2);
+        // First result should be closer to emb1
+        assert_eq!(results[0].0, id1);
+    }
+
+    #[test]
+    fn search_similar_empty_table() {
+        let conn = setup();
+        let query = vec![0.0f32; 1024];
+        let results = search_similar(&conn, &query, 5).unwrap();
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn delete_removes_embedding_too() {
+        let conn = setup();
+        let id = insert(&conn, &new_memory("pm", "test")).unwrap();
+        let emb = vec![1.0f32; 1024];
+        insert_embedding(&conn, id, &emb).unwrap();
+
+        delete(&conn, id).unwrap();
+
+        // Verify memory is gone
+        assert!(get(&conn, id).unwrap().is_none());
+        // Vector search should return nothing
+        let results = search_similar(&conn, &emb, 5).unwrap();
+        assert!(results.is_empty());
     }
 }

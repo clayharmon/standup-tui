@@ -5,7 +5,7 @@ pub mod memories;
 pub mod messages;
 pub mod sessions;
 
-use std::path::Path;
+use std::{path::Path, sync::Once};
 
 use anyhow::Context;
 use rusqlite::Connection;
@@ -16,10 +16,25 @@ pub static MIGRATIONS: std::sync::LazyLock<Migrations<'static>> = std::sync::Laz
         M::up(include_str!("../migrations/001_core.sql")),
         M::up(include_str!("../migrations/002_memory_vectors.sql")),
         M::up(include_str!("../migrations/003_cost_tracking.sql")),
+        M::up(include_str!("../migrations/004_vector_index.sql")),
     ])
 });
 
+static VEC_INIT: Once = Once::new();
+
+/// Register the sqlite-vec extension globally. Safe to call multiple times.
+/// This is the ONLY place `unsafe` is permitted in the project.
+#[allow(unsafe_code, clippy::missing_transmute_annotations)]
+fn register_vec_extension() {
+    VEC_INIT.call_once(|| unsafe {
+        rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
+            sqlite_vec::sqlite3_vec_init as *const (),
+        )));
+    });
+}
+
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
+    register_vec_extension();
     let mut conn = Connection::open(path).context("opening database")?;
     configure(&conn)?;
     MIGRATIONS.to_latest(&mut conn).context("running database migrations")?;
@@ -27,6 +42,7 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
 }
 
 pub fn open_in_memory() -> anyhow::Result<Connection> {
+    register_vec_extension();
     let mut conn = Connection::open_in_memory().context("opening in-memory database")?;
     configure(&conn)?;
     MIGRATIONS.to_latest(&mut conn).context("running database migrations")?;
@@ -49,7 +65,6 @@ mod tests {
     fn open_in_memory_succeeds() {
         let conn = open_in_memory().unwrap();
         let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
-        // in-memory databases use "memory" journal mode, not WAL
         assert_eq!(mode, "memory");
     }
 
@@ -61,7 +76,6 @@ mod tests {
     #[test]
     fn migrations_apply_cleanly() {
         let conn = open_in_memory().unwrap();
-        // Verify core tables exist
         let tables: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
             .unwrap()
@@ -82,5 +96,31 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let fk: i32 = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0)).unwrap();
         assert_eq!(fk, 1);
+    }
+
+    #[test]
+    fn sqlite_vec_loaded() {
+        let conn = open_in_memory().unwrap();
+        let version: String = conn.query_row("SELECT vec_version()", [], |row| row.get(0)).unwrap();
+        assert!(!version.is_empty());
+    }
+
+    #[test]
+    fn memory_vectors_table_exists() {
+        let conn = open_in_memory().unwrap();
+        // The vec0 virtual table won't show in sqlite_master as 'table',
+        // but we can verify it works by attempting an insert
+        let result = conn.execute(
+            "INSERT INTO memory_vectors (memory_id, embedding) VALUES (999, zeroblob(4096))",
+            [],
+        );
+        // This may fail with a constraint error but shouldn't fail with "no such table"
+        match result {
+            Ok(_) => {} // inserted fine
+            Err(e) => {
+                let msg = e.to_string();
+                assert!(!msg.contains("no such table"), "memory_vectors table not found: {msg}");
+            }
+        }
     }
 }

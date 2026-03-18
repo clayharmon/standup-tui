@@ -37,6 +37,7 @@ futures = "0.3"
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
 rusqlite_migration = "1"
+sqlite-vec = "0.1"
 
 # HTTP / API
 reqwest = { version = "0.12", features = ["json", "stream"] }
@@ -64,7 +65,7 @@ assert_fs = "1"
 wiremock = "0.6"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
 
 [workspace.lints.clippy]
