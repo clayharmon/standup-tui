@@ -209,6 +209,16 @@ impl Config {
         Ok(dir.join("team.db"))
     }
 
+    /// Get the global models directory (`~/.local/share/team/models/`).
+    ///
+    /// Shared across all projects so the embedding model is only downloaded once.
+    pub fn models_dir() -> anyhow::Result<std::path::PathBuf> {
+        let base = dirs::data_dir().context("resolving data directory")?;
+        let models = base.join("team").join("models");
+        std::fs::create_dir_all(&models).context("creating models directory")?;
+        Ok(models)
+    }
+
     /// Get the exports directory (`.team/exports/` in the project root).
     pub fn exports_dir() -> anyhow::Result<std::path::PathBuf> {
         let dir = Self::project_dir()?;

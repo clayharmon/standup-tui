@@ -5,15 +5,19 @@ use anyhow::Context;
 /// Local embedding model using fastembed (`AllMiniLML6V2`, 384 dimensions).
 ///
 /// Runs inference on CPU via ONNX Runtime. The model (~23MB) is downloaded
-/// to `~/.cache/fastembed/` on first use, then loaded from cache.
+/// to `~/.local/share/team/models/` on first use, then loaded from cache.
 pub struct LocalEmbedder {
     model: Arc<Mutex<fastembed::TextEmbedding>>,
 }
 
 impl LocalEmbedder {
     pub fn new() -> anyhow::Result<Self> {
+        let cache_dir =
+            team_core::config::Config::models_dir().context("resolving models directory")?;
+
         let model = fastembed::TextEmbedding::try_new(
             fastembed::InitOptions::new(fastembed::EmbeddingModel::AllMiniLML6V2)
+                .with_cache_dir(cache_dir)
                 .with_show_download_progress(true),
         )
         .map_err(|e| anyhow::anyhow!("initializing embedding model: {e}"))?;
