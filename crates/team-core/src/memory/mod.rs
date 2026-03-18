@@ -49,6 +49,9 @@ pub fn retrieve_memories_text_only(
     let scored: Vec<ScoredMemory> = raw_memories
         .into_iter()
         .map(|m| {
+            // Update access tracking so recency scoring stays fresh
+            let _ = team_db::memories::update_access(conn, m.id);
+
             let days_since = parse_days_since(&m.last_accessed_at, now);
             let rec = recency_score(days_since);
             let sim = 0.5; // Default similarity when no vector search
@@ -103,6 +106,9 @@ pub fn retrieve_memories_semantic(
         if !role_set.contains(mem.agent_role.as_str()) {
             continue;
         }
+
+        // Update access tracking so recency scoring stays fresh
+        let _ = team_db::memories::update_access(conn, *memory_id);
 
         let days_since = parse_days_since(&mem.last_accessed_at, now);
         let similarity = distance_to_similarity(*distance);
@@ -305,6 +311,66 @@ mod tests {
         let config = MemoryConfig::default();
         let results = retrieve_memories_text_only(&conn, &["pm"], 5, &config).unwrap();
         assert!(results.is_empty());
+    }
+
+    #[test]
+    fn text_only_retrieval_updates_access_count() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        let id = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "We chose REST".into(),
+                importance: 0.9,
+            },
+        )
+        .unwrap();
+
+        // Before retrieval: access_count should be 0
+        let mem = team_db::memories::get(&conn, id).unwrap().unwrap();
+        assert_eq!(mem.access_count, 0);
+
+        // Retrieve memories — should bump access_count
+        retrieve_memories_text_only(&conn, &["pm"], 5, &config).unwrap();
+
+        let mem = team_db::memories::get(&conn, id).unwrap().unwrap();
+        assert_eq!(mem.access_count, 1);
+    }
+
+    #[test]
+    fn semantic_retrieval_updates_access_count() {
+        let conn = setup();
+        let config = MemoryConfig::default();
+
+        let id = store_memory(
+            &conn,
+            &NewMemoryParams {
+                agent_role: "pm".into(),
+                session_id: Some("s1".into()),
+                memory_type: MemoryType::Decision,
+                content: "REST API chosen".into(),
+                importance: 0.9,
+            },
+        )
+        .unwrap();
+
+        let emb = vec![1.0f32; 384];
+        team_db::memories::insert_embedding(&conn, id, &emb).unwrap();
+
+        // Before retrieval
+        let mem = team_db::memories::get(&conn, id).unwrap().unwrap();
+        assert_eq!(mem.access_count, 0);
+
+        // Retrieve via semantic search — access count increases
+        // (may be > 1 if text-only supplement also touches the same memory)
+        retrieve_memories_semantic(&conn, &emb, &["pm"], 5, &config).unwrap();
+
+        let mem = team_db::memories::get(&conn, id).unwrap().unwrap();
+        assert!(mem.access_count >= 1, "access_count should increase after retrieval");
     }
 
     #[test]
