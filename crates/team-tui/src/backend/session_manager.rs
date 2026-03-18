@@ -273,6 +273,7 @@ mod tests {
                     content: "# PRD",
                     phase: "discovery",
                     created_by: "pm",
+                    work_item_id: None,
                 },
             )
             .unwrap();
@@ -340,6 +341,7 @@ mod tests {
                     content: "# PRD Content",
                     phase: "discovery",
                     created_by: "pm",
+                    work_item_id: None,
                 },
             )
             .unwrap();
@@ -368,6 +370,7 @@ mod tests {
                     content: "# My PRD",
                     phase: "discovery",
                     created_by: "pm",
+                    work_item_id: None,
                 },
             )
             .unwrap();

@@ -24,6 +24,7 @@ pub fn create_artifact(
             content,
             phase,
             created_by,
+            work_item_id: None,
         },
     )
     .context("creating artifact")

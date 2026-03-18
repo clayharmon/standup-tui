@@ -16,6 +16,7 @@ pub struct Artifact {
     pub updated_at: String,
     pub parent_id: Option<i64>,
     pub metadata: String,
+    pub work_item_id: Option<i64>,
 }
 
 pub struct NewArtifact<'a> {
@@ -25,12 +26,13 @@ pub struct NewArtifact<'a> {
     pub content: &'a str,
     pub phase: &'a str,
     pub created_by: &'a str,
+    pub work_item_id: Option<i64>,
 }
 
 pub fn create(conn: &Connection, artifact: &NewArtifact<'_>) -> anyhow::Result<i64> {
     conn.execute(
-        "INSERT INTO artifacts (session_id, artifact_type, title, content, phase, created_by)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO artifacts (session_id, artifact_type, title, content, phase, created_by, work_item_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             artifact.session_id,
             artifact.artifact_type,
@@ -38,6 +40,7 @@ pub fn create(conn: &Connection, artifact: &NewArtifact<'_>) -> anyhow::Result<i
             artifact.content,
             artifact.phase,
             artifact.created_by,
+            artifact.work_item_id,
         ],
     )
     .context("inserting artifact")?;
@@ -75,7 +78,7 @@ pub fn get(conn: &Connection, id: i64) -> anyhow::Result<Option<Artifact>> {
     let mut stmt = conn
         .prepare(
             "SELECT id, session_id, artifact_type, title, content, version, phase, status,
-                    created_by, created_at, updated_at, parent_id, metadata
+                    created_by, created_at, updated_at, parent_id, metadata, work_item_id
              FROM artifacts WHERE id = ?1",
         )
         .context("preparing artifact select")?;
@@ -96,7 +99,7 @@ pub fn get_latest_by_type(
     let mut stmt = conn
         .prepare(
             "SELECT id, session_id, artifact_type, title, content, version, phase, status,
-                    created_by, created_at, updated_at, parent_id, metadata
+                    created_by, created_at, updated_at, parent_id, metadata, work_item_id
              FROM artifacts WHERE session_id = ?1 AND artifact_type = ?2
              ORDER BY version DESC LIMIT 1",
         )
@@ -116,7 +119,7 @@ pub fn list_by_session(conn: &Connection, session_id: &str) -> anyhow::Result<Ve
     let mut stmt = conn
         .prepare(
             "SELECT id, session_id, artifact_type, title, content, version, phase, status,
-                    created_by, created_at, updated_at, parent_id, metadata
+                    created_by, created_at, updated_at, parent_id, metadata, work_item_id
              FROM artifacts WHERE session_id = ?1 ORDER BY id ASC",
         )
         .context("preparing artifacts list query")?;
@@ -153,6 +156,7 @@ fn row_to_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<Artifact> {
         updated_at: row.get(10)?,
         parent_id: row.get(11)?,
         metadata: row.get(12)?,
+        work_item_id: row.get(13)?,
     })
 }
 
@@ -175,6 +179,7 @@ mod tests {
             content: "# PRD\n\nContent here",
             phase: "discovery",
             created_by: "pm",
+            work_item_id: None,
         }
     }
 

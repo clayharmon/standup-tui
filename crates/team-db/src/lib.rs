@@ -4,6 +4,7 @@ pub mod cost_log;
 pub mod memories;
 pub mod messages;
 pub mod sessions;
+pub mod work_items;
 
 use std::{path::Path, sync::Once};
 
@@ -17,6 +18,7 @@ pub static MIGRATIONS: std::sync::LazyLock<Migrations<'static>> = std::sync::Laz
         M::up(include_str!("../migrations/002_memory_vectors.sql")),
         M::up(include_str!("../migrations/003_cost_tracking.sql")),
         M::up(include_str!("../migrations/004_vector_index.sql")),
+        M::up(include_str!("../migrations/005_work_items.sql")),
     ])
 });
 

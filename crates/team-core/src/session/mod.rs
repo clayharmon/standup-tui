@@ -99,6 +99,7 @@ mod tests {
                 content: "content",
                 phase: "discovery",
                 created_by: "pm",
+                work_item_id: None,
             },
         )
         .unwrap();
@@ -121,6 +122,7 @@ mod tests {
                 content: "content",
                 phase: "discovery",
                 created_by: "pm",
+                work_item_id: None,
             },
         )
         .unwrap();
