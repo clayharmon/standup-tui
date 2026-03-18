@@ -196,6 +196,10 @@ impl Config {
         // Not found — create in cwd
         let project = cwd.join(".team");
         std::fs::create_dir_all(&project).context("creating .team directory")?;
+
+        // Ensure .team/ is in .gitignore (idempotent)
+        ensure_gitignore(&cwd);
+
         Ok(project)
     }
 
@@ -211,6 +215,35 @@ impl Config {
         let exports = dir.join("exports");
         std::fs::create_dir_all(&exports).context("creating exports directory")?;
         Ok(exports)
+    }
+}
+
+/// Ensure `.team/` is listed in the repo's `.gitignore`. Idempotent.
+fn ensure_gitignore(repo_root: &std::path::Path) {
+    let gitignore_path = repo_root.join(".gitignore");
+
+    // Read existing content (or empty if no .gitignore yet)
+    let existing = std::fs::read_to_string(&gitignore_path).unwrap_or_default();
+
+    // Check if .team/ is already ignored
+    let dominated = existing.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed == ".team/" || trimmed == ".team" || trimmed == "/.team/" || trimmed == "/.team"
+    });
+
+    if dominated {
+        return;
+    }
+
+    // Append .team/ entry
+    let mut content = existing;
+    if !content.is_empty() && !content.ends_with('\n') {
+        content.push('\n');
+    }
+    content.push_str("\n# Team AI dev simulation data\n.team/\n");
+
+    if let Err(e) = std::fs::write(&gitignore_path, content) {
+        tracing::warn!("could not update .gitignore: {e}");
     }
 }
 
@@ -280,5 +313,38 @@ max_cost_per_session = 10.0
 
         assert_eq!(config.effective_model(&crate::agents::AgentRole::Pm), "claude-opus-4-20250514");
         assert!(config.effective_model(&crate::agents::AgentRole::Ux).contains("sonnet"));
+    }
+
+    #[test]
+    fn ensure_gitignore_creates_new() {
+        let dir = tempfile::tempdir().unwrap();
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert!(content.contains(".team/"));
+    }
+
+    #[test]
+    fn ensure_gitignore_appends_to_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "/target\n").unwrap();
+
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert!(content.contains("/target"));
+        assert!(content.contains(".team/"));
+    }
+
+    #[test]
+    fn ensure_gitignore_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".gitignore"), ".team/\n").unwrap();
+
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        // Should appear only once
+        assert_eq!(content.matches(".team/").count(), 1);
     }
 }
