@@ -9,3 +9,6 @@ lcov.info
 
 # Per-repo team data (created by `team` CLI)
 .team/
+
+# Standup AI dev simulation data
+.standup/
