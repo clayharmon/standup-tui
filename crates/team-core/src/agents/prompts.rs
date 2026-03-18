@@ -168,4 +168,14 @@ mod tests {
         let prompt = build_system_prompt(AgentRole::SeniorDev, Phase::Rfc, &[], &[]).unwrap();
         assert!(prompt.contains("devil's advocate") || prompt.contains("Devil's Advocate"));
     }
+
+    #[test]
+    fn architect_prompt_has_arrogant_personality() {
+        let prompt = build_system_prompt(AgentRole::Architect, Phase::Discovery, &[], &[]).unwrap();
+        assert!(prompt.contains("supreme confidence"), "Missing arrogant personality trait");
+        assert!(
+            prompt.contains("grawlix") || prompt.contains("%$#!"),
+            "Missing comic profanity grawlix"
+        );
+    }
 }
