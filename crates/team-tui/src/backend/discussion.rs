@@ -183,7 +183,16 @@ async fn invoke_speaker(
         let _ = writeln!(full_prompt, "[{}]: {}", msg.role, msg.content);
     }
     let _ = write!(full_prompt, "\n[user]: {user_message}\n");
-    full_prompt.push_str("\nPlease respond in your role. Be concise and focused.");
+    full_prompt.push_str(concat!(
+        "\n\nIMPORTANT style rules for your response:\n",
+        "- Talk like a real person in a casual team chat, not a formal document\n",
+        "- Keep it SHORT — 2-4 sentences max for a normal reply\n",
+        "- No numbered lists, no **bold headers**, no markdown formatting\n",
+        "- Use plain bullet points (- ) only if listing quick ideas\n",
+        "- Use natural paragraph breaks, not walls of text\n",
+        "- Don't repeat what others said, just add your perspective\n",
+        "- Be direct — say what you think, skip the preamble\n",
+    ));
 
     // Signal streaming start
     let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
