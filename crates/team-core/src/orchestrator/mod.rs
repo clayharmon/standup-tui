@@ -1,3 +1,4 @@
+pub mod actions;
 pub mod invoke;
 pub mod routing;
 pub mod stream;
@@ -15,9 +16,10 @@ pub struct RoutingDecision {
 }
 
 /// Whether selected agents respond in parallel or sequentially.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeakingOrder {
+    #[default]
     Parallel,
     Sequential,
 }

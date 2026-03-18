@@ -50,7 +50,7 @@ pub fn merge_forced_speakers(decision: &mut RoutingDecision, forced: &[AgentRole
 }
 
 /// Extract JSON from a response that might be wrapped in markdown code blocks.
-fn extract_json(text: &str) -> &str {
+pub fn extract_json(text: &str) -> &str {
     let trimmed = text.trim();
 
     // Try to find JSON within code blocks
