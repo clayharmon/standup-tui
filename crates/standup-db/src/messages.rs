@@ -101,6 +101,32 @@ pub fn count_discussion_since_last_artifact(
     .context("counting discussion messages since last artifact")
 }
 
+/// Count distinct agent speakers since the most recent artifact was created.
+///
+/// Parallel discussions (e.g. 3 agents speaking simultaneously) count as 3
+/// distinct speakers even though the message count may also be 3. This gives a
+/// more accurate picture of discussion breadth than raw message count.
+pub fn count_distinct_speakers_since_last_artifact(
+    conn: &Connection,
+    session_id: &str,
+) -> anyhow::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(DISTINCT role) FROM messages
+         WHERE session_id = ?1
+           AND phase NOT IN ('steering', 'drafting', 'revision')
+           AND role != 'user'
+           AND id > COALESCE(
+               (SELECT MAX(m2.id) FROM messages m2
+                WHERE m2.session_id = ?1
+                  AND m2.phase IN ('drafting', 'revision')),
+               0
+           )",
+        params![session_id],
+        |row| row.get(0),
+    )
+    .context("counting distinct speakers since last artifact")
+}
+
 pub fn count_by_session(conn: &Connection, session_id: &str) -> anyhow::Result<i64> {
     conn.query_row(
         "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
@@ -230,5 +256,57 @@ mod tests {
         insert(&conn, &new_msg("ux", "looks good but...")).unwrap();
 
         assert_eq!(count_discussion_since_last_artifact(&conn, "s1").unwrap(), 1);
+    }
+
+    #[test]
+    fn distinct_speakers_empty_session() {
+        let conn = setup();
+        assert_eq!(count_distinct_speakers_since_last_artifact(&conn, "s1").unwrap(), 0);
+    }
+
+    #[test]
+    fn distinct_speakers_counts_unique_roles() {
+        let conn = setup();
+        // Three agents speak (parallel discussion)
+        insert(&conn, &new_msg("architect", "point A")).unwrap();
+        insert(&conn, &new_msg("senior_dev", "point B")).unwrap();
+        insert(&conn, &new_msg("qe", "point C")).unwrap();
+        assert_eq!(count_distinct_speakers_since_last_artifact(&conn, "s1").unwrap(), 3);
+    }
+
+    #[test]
+    fn distinct_speakers_deduplicates_same_agent() {
+        let conn = setup();
+        // Same agent speaks multiple times
+        insert(&conn, &new_msg("architect", "first point")).unwrap();
+        insert(&conn, &new_msg("architect", "second point")).unwrap();
+        insert(&conn, &new_msg("senior_dev", "I agree")).unwrap();
+        // 2 distinct speakers, not 3 messages
+        assert_eq!(count_distinct_speakers_since_last_artifact(&conn, "s1").unwrap(), 2);
+    }
+
+    #[test]
+    fn distinct_speakers_resets_after_drafting() {
+        let conn = setup();
+        insert(&conn, &new_msg("architect", "design")).unwrap();
+        insert(&conn, &new_msg("senior_dev", "looks good")).unwrap();
+        insert(&conn, &new_msg("qe", "tests?")).unwrap();
+
+        // Drafting resets the count
+        insert(&conn, &NewMessage { phase: "drafting", ..new_msg("architect", "# RFC") }).unwrap();
+
+        // Only one speaker after the draft
+        insert(&conn, &new_msg("ux", "nice")).unwrap();
+        assert_eq!(count_distinct_speakers_since_last_artifact(&conn, "s1").unwrap(), 1);
+    }
+
+    #[test]
+    fn distinct_speakers_excludes_user_and_steering() {
+        let conn = setup();
+        insert(&conn, &new_msg("user", "hi")).unwrap();
+        insert(&conn, &NewMessage { phase: "steering", ..new_msg("pm", "action") }).unwrap();
+        insert(&conn, &new_msg("architect", "point")).unwrap();
+        // Only architect counts
+        assert_eq!(count_distinct_speakers_since_last_artifact(&conn, "s1").unwrap(), 1);
     }
 }

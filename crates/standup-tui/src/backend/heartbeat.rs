@@ -85,11 +85,13 @@ async fn run_heartbeat_inner(
         (session.goal, phase, recent, wi_summary, art_summary)
     };
 
-    // 2. Load discussion count and build steering prompt
-    let discussion_count = {
+    // 2. Load discussion counts and build steering prompt
+    let (discussion_count, distinct_speakers) = {
         let conn = db.lock().await;
         let count = standup_db::messages::count_discussion_since_last_artifact(&conn, session_id)?;
-        u32::try_from(count).unwrap_or(0)
+        let speakers =
+            standup_db::messages::count_distinct_speakers_since_last_artifact(&conn, session_id)?;
+        (u32::try_from(count).unwrap_or(0), u32::try_from(speakers).unwrap_or(0))
     };
 
     let steering_prompt = steering::build_steering_prompt(
@@ -184,12 +186,15 @@ async fn run_heartbeat_inner(
         }
 
         PmAction::DraftArtifact { assigned_to, artifact_type, work_item_id, guidance } => {
-            // Soft-enforce discussion minimum: if not enough discussion, redirect to Discuss
-            if discussion_count < 4 {
+            // Soft-enforce discussion minimum: require at least 3 distinct speakers OR
+            // 4+ total discussion messages before allowing a draft. Parallel discussions
+            // (e.g. 3 agents speaking simultaneously) should count as sufficient breadth.
+            if distinct_speakers < 3 && discussion_count < 4 {
                 tracing::warn!(
                     discussion_count,
-                    "PM tried to draft with only {discussion_count} discussion messages, \
-                     redirecting to discuss"
+                    distinct_speakers,
+                    "PM tried to draft with only {discussion_count} discussion messages \
+                     from {distinct_speakers} speakers, redirecting to discuss"
                 );
                 let _ = tx.send(AppEvent::AgentStreamChunk {
                     agent: AgentRole::Pm,
