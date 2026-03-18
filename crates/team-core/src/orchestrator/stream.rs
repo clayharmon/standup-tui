@@ -38,6 +38,31 @@ pub fn parse_text_line(line: &str) -> Option<String> {
     }
 }
 
+/// Parse a single line of stream-json output for `tool_use` blocks.
+///
+/// Returns `Some(tool_name)` if the line contains a `tool_use` content block,
+/// `None` otherwise.
+pub fn parse_tool_use_line(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let event: StreamEvent = serde_json::from_str(trimmed).ok()?;
+
+    match event {
+        StreamEvent::Assistant { message } => {
+            for block in message.content {
+                if let ContentBlock::ToolUse { name } = block {
+                    return Some(name);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 /// Parse the result line from stream-json output to extract cost and metadata.
 pub fn parse_result_line(line: &str) -> Option<StreamResult> {
     let trimmed = line.trim();
@@ -100,6 +125,8 @@ struct AssistantMessage {
 enum ContentBlock {
     #[serde(rename = "text")]
     Text { text: String },
+    #[serde(rename = "tool_use")]
+    ToolUse { name: String },
     #[serde(other)]
     Other,
 }
@@ -198,5 +225,29 @@ mod tests {
     fn unknown_event_type_ignored() {
         let line = r#"{"type":"unknown_future_event","data":{}}"#;
         assert!(parse_text_line(line).is_none());
+    }
+
+    #[test]
+    fn parse_tool_use_extracts_name() {
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/src/main.rs"}}]}}"#;
+        assert_eq!(parse_tool_use_line(line), Some("Read".into()));
+    }
+
+    #[test]
+    fn parse_tool_use_returns_none_for_text() {
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]}}"#;
+        assert!(parse_tool_use_line(line).is_none());
+    }
+
+    #[test]
+    fn parse_tool_use_returns_none_for_system() {
+        let line = r#"{"type":"system","subtype":"init","session_id":"s1"}"#;
+        assert!(parse_tool_use_line(line).is_none());
+    }
+
+    #[test]
+    fn parse_tool_use_empty_line() {
+        assert!(parse_tool_use_line("").is_none());
+        assert!(parse_tool_use_line("  ").is_none());
     }
 }
