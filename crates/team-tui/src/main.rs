@@ -152,8 +152,8 @@ async fn run_app(
                                             }
 
                                             if let Some(sid) = app.session_id.clone() {
-                                                // If autopilot is running, buffer as interjection
-                                                if app.autopilot && !app.messages.is_empty() {
+                                                // If autopilot is already running, buffer as interjection
+                                                if app.autopilot && app.beat_count > 0 && !app.messages.is_empty() {
                                                     app.push_message("You", &text, true);
                                                     app.user_interjection = Some(text);
                                                     app.status_message = Some("Message queued for next heartbeat".into());
@@ -429,5 +429,186 @@ async fn handle_session_picker(
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use team_api::types::CostInfo;
+    use team_core::{agents::AgentRole, phases::Phase};
+
+    use super::*;
+
+    fn test_app() -> App {
+        App::default()
+    }
+
+    // -- handle_app_event tests --
+
+    #[test]
+    fn heartbeat_complete_spawns_next_when_autopilot_on() {
+        let mut app = test_app();
+        app.session_id = Some("sess-1".into());
+        app.autopilot = true;
+        app.beat_count = 0;
+
+        let req = handle_app_event(&mut app, AppEvent::HeartbeatComplete);
+        assert!(req.is_some());
+        let req = req.unwrap();
+        assert_eq!(req.session_id, "sess-1");
+        assert!(req.interjection.is_none());
+        assert_eq!(app.beat_count, 1);
+    }
+
+    #[test]
+    fn heartbeat_complete_delivers_interjection() {
+        let mut app = test_app();
+        app.session_id = Some("sess-1".into());
+        app.autopilot = true;
+        app.beat_count = 2;
+        app.user_interjection = Some("what about caching?".into());
+
+        let req = handle_app_event(&mut app, AppEvent::HeartbeatComplete).unwrap();
+        assert_eq!(req.interjection.as_deref(), Some("what about caching?"));
+        assert!(app.user_interjection.is_none()); // consumed
+    }
+
+    #[test]
+    fn heartbeat_complete_noop_when_autopilot_off() {
+        let mut app = test_app();
+        app.session_id = Some("sess-1".into());
+        app.autopilot = false;
+
+        let req = handle_app_event(&mut app, AppEvent::HeartbeatComplete);
+        assert!(req.is_none());
+    }
+
+    #[test]
+    fn heartbeat_complete_noop_when_no_session() {
+        let mut app = test_app();
+        app.autopilot = true;
+        app.session_id = None;
+
+        let req = handle_app_event(&mut app, AppEvent::HeartbeatComplete);
+        assert!(req.is_none());
+    }
+
+    #[test]
+    fn autopilot_paused_disables_autopilot() {
+        let mut app = test_app();
+        app.autopilot = true;
+
+        handle_app_event(&mut app, AppEvent::AutopilotPaused { reason: "need input".into() });
+        assert!(!app.autopilot);
+        assert!(app.status_message.as_deref().unwrap().contains("paused"));
+    }
+
+    #[test]
+    fn session_completed_disables_autopilot() {
+        let mut app = test_app();
+        app.autopilot = true;
+
+        handle_app_event(&mut app, AppEvent::SessionCompleted);
+        assert!(!app.autopilot);
+        assert!(app.status_message.as_deref().unwrap().contains("complete"));
+    }
+
+    #[test]
+    fn agent_stream_lifecycle_updates_app() {
+        let mut app = test_app();
+
+        handle_app_event(&mut app, AppEvent::AgentStreamStart { agent: AgentRole::Architect });
+        assert!(app.streaming.is_some());
+
+        handle_app_event(
+            &mut app,
+            AppEvent::AgentStreamChunk { agent: AgentRole::Architect, text: "hello".into() },
+        );
+        assert_eq!(app.streaming.as_ref().unwrap().partial_text, "hello");
+
+        handle_app_event(
+            &mut app,
+            AppEvent::AgentStreamEnd {
+                agent: AgentRole::Architect,
+                cost: CostInfo {
+                    model: "test".into(),
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    cost_usd: 0.01,
+                },
+            },
+        );
+        assert!(app.streaming.is_none());
+        assert_eq!(app.messages.len(), 1);
+        assert!((app.session_cost - 0.01).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn agent_stream_error_adds_system_message() {
+        let mut app = test_app();
+        app.start_streaming(AgentRole::Pm);
+
+        handle_app_event(
+            &mut app,
+            AppEvent::AgentStreamError { agent: AgentRole::Pm, error: "timeout".into() },
+        );
+        assert!(app.streaming.is_none());
+        assert!(app.messages.last().unwrap().content.contains("timeout"));
+    }
+
+    #[test]
+    fn phase_transition_updates_phase() {
+        let mut app = test_app();
+        assert_eq!(app.phase, Phase::Discovery);
+
+        handle_app_event(
+            &mut app,
+            AppEvent::PhaseTransition { from: Phase::Discovery, to: Phase::Rfc },
+        );
+        assert_eq!(app.phase, Phase::Rfc);
+    }
+
+    #[test]
+    fn work_items_created_adds_message() {
+        let mut app = test_app();
+        handle_app_event(&mut app, AppEvent::WorkItemsCreated { count: 5 });
+        assert!(app.messages.last().unwrap().content.contains("5 work items"));
+    }
+
+    #[test]
+    fn artifact_drafted_adds_message() {
+        let mut app = test_app();
+        handle_app_event(
+            &mut app,
+            AppEvent::ArtifactDrafted { artifact_type: "rfc".into(), title: "Auth RFC".into() },
+        );
+        assert!(app.messages.last().unwrap().content.contains("Auth RFC"));
+    }
+
+    // -- truncate_goal tests --
+
+    #[test]
+    fn truncate_goal_short_text() {
+        assert_eq!(truncate_goal("Build a TUI"), "Build a TUI");
+    }
+
+    #[test]
+    fn truncate_goal_exactly_80() {
+        let text = "a".repeat(80);
+        assert_eq!(truncate_goal(&text), text);
+    }
+
+    #[test]
+    fn truncate_goal_over_80() {
+        let text = "a".repeat(100);
+        let result = truncate_goal(&text);
+        assert_eq!(result.len(), 80);
+        assert!(result.ends_with("..."));
+    }
+
+    #[test]
+    fn truncate_goal_multiline() {
+        let text = "First line\nSecond line with more detail";
+        assert_eq!(truncate_goal(text), "First line");
     }
 }
