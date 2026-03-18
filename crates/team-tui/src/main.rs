@@ -163,8 +163,11 @@ fn handle_app_event(app: &mut App, event: AppEvent) {
         AppEvent::AgentStreamEnd { agent, cost } => {
             app.finish_streaming();
             app.session_cost += cost.cost_usd;
-            app.status_message =
-                Some(format!("{} responded (${:.4})", agent.display_name(), cost.cost_usd));
+            app.status_message = if cost.cost_usd > 0.0001 {
+                Some(format!("{} responded (${:.4})", agent.display_name(), cost.cost_usd))
+            } else {
+                Some(format!("{} responded", agent.display_name()))
+            };
         }
         AppEvent::AgentStreamError { agent, error } => {
             app.finish_streaming();
