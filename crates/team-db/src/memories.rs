@@ -321,16 +321,16 @@ mod tests {
         let id2 = insert(&conn, &new_memory("pm", "database schema")).unwrap();
 
         // Create simple embeddings: [1,0,0,...] and [0,1,0,...]
-        let mut emb1 = vec![0.0f32; 1024];
+        let mut emb1 = vec![0.0f32; 384];
         emb1[0] = 1.0;
-        let mut emb2 = vec![0.0f32; 1024];
+        let mut emb2 = vec![0.0f32; 384];
         emb2[1] = 1.0;
 
         insert_embedding(&conn, id1, &emb1).unwrap();
         insert_embedding(&conn, id2, &emb2).unwrap();
 
         // Search with query similar to emb1
-        let mut query = vec![0.0f32; 1024];
+        let mut query = vec![0.0f32; 384];
         query[0] = 0.9;
         query[1] = 0.1;
 
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn search_similar_empty_table() {
         let conn = setup();
-        let query = vec![0.0f32; 1024];
+        let query = vec![0.0f32; 384];
         let results = search_similar(&conn, &query, 5).unwrap();
         assert!(results.is_empty());
     }
@@ -352,7 +352,7 @@ mod tests {
     fn delete_removes_embedding_too() {
         let conn = setup();
         let id = insert(&conn, &new_memory("pm", "test")).unwrap();
-        let emb = vec![1.0f32; 1024];
+        let emb = vec![1.0f32; 384];
         insert_embedding(&conn, id, &emb).unwrap();
 
         delete(&conn, id).unwrap();

@@ -19,6 +19,7 @@ pub static MIGRATIONS: std::sync::LazyLock<Migrations<'static>> = std::sync::Laz
         M::up(include_str!("../migrations/003_cost_tracking.sql")),
         M::up(include_str!("../migrations/004_vector_index.sql")),
         M::up(include_str!("../migrations/005_work_items.sql")),
+        M::up(include_str!("../migrations/006_vector_384.sql")),
     ])
 });
 
@@ -114,7 +115,7 @@ mod tests {
         // The vec0 virtual table won't show in sqlite_master as 'table',
         // but we can verify it works by attempting an insert
         let result = conn.execute(
-            "INSERT INTO memory_vectors (memory_id, embedding) VALUES (999, zeroblob(4096))",
+            "INSERT INTO memory_vectors (memory_id, embedding) VALUES (999, zeroblob(1536))",
             [],
         );
         // This may fail with a constraint error but shouldn't fail with "no such table"
