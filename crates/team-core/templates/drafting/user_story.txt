@@ -1,0 +1,50 @@
+You are drafting user stories for a specific feature/component.
+
+## Session Goal
+{{ session_goal }}
+
+## Work Item
+{{ work_item_title }}: {{ work_item_description }}
+
+## PM's Guidance
+{{ guidance }}
+
+{% if !parent_artifact_content.is_empty() %}
+## Parent RFC (for reference)
+{{ parent_artifact_content }}
+{% endif %}
+
+## Team Discussion Context
+{% for msg in recent_messages %}
+[{{ msg.role }}]: {{ msg.content }}
+{% endfor %}
+
+## Instructions
+
+Write a complete set of user stories. Your output will be stored as the official user stories artifact. Use this format for each story:
+
+# User Stories: [Feature Name]
+
+## Story 1: [Short title]
+**As a** [persona/role]
+**I want** [capability/feature]
+**So that** [benefit/value]
+
+### Acceptance Criteria
+- [ ] Given [context], when [action], then [outcome]
+- [ ] Given [context], when [action], then [outcome]
+
+### Edge Cases
+- What happens when [unusual scenario]?
+
+### Notes
+Any implementation hints, UX considerations, or dependencies.
+
+---
+
+## Story 2: [Short title]
+...
+
+---
+
+Write all the stories needed to fully implement the RFC. Each story should be independently deliverable. Order them by priority (must-have first). Include edge cases the QE identified and UX considerations raised in discussion. Do NOT add markdown code blocks around the output — just write the document directly.

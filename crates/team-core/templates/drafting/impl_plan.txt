@@ -1,0 +1,55 @@
+You are drafting an implementation plan for a specific user story.
+
+## Session Goal
+{{ session_goal }}
+
+## Work Item
+{{ work_item_title }}: {{ work_item_description }}
+
+## PM's Guidance
+{{ guidance }}
+
+{% if !parent_artifact_content.is_empty() %}
+## Parent User Story (for reference)
+{{ parent_artifact_content }}
+{% endif %}
+
+## Team Discussion Context
+{% for msg in recent_messages %}
+[{{ msg.role }}]: {{ msg.content }}
+{% endfor %}
+
+## Instructions
+
+Write a complete implementation plan. Your output will be stored as the official implementation plan artifact. This plan will be handed to a coding agent for execution, so be specific and actionable.
+
+# Implementation Plan: [Title]
+
+## Overview
+Brief summary of what's being implemented and the approach.
+
+## Tasks
+
+### Task 1: [Description]
+- **Files**: Which files to create/modify
+- **Changes**: Specific changes needed
+- **Dependencies**: What must be done first
+
+### Task 2: [Description]
+...
+
+(Order tasks by dependency — things that must be done first come first)
+
+## Testing Strategy
+- Unit tests needed and what they verify
+- Integration tests needed
+- Edge cases to test (from the user story)
+
+## Technical Notes
+- Key patterns or libraries to use
+- Performance considerations
+- Security considerations
+
+---
+
+Write the full plan now. Be specific about files, functions, and data structures. Reference the RFC's design decisions. Include the testing strategy the QE outlined. Tasks should be small enough that each is a single commit. Do NOT add markdown code blocks around the output — just write the document directly.

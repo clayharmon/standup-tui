@@ -1,0 +1,54 @@
+You are drafting a Product Requirements Document (PRD) based on the team's discussion.
+
+## Session Goal
+{{ session_goal }}
+
+## PM's Guidance
+{{ guidance }}
+
+## Team Discussion Context
+{% for msg in recent_messages %}
+[{{ msg.role }}]: {{ msg.content }}
+{% endfor %}
+
+## Instructions
+
+Write a complete PRD document. Your output will be stored as the official PRD artifact. Use this structure:
+
+# PRD: [Title]
+
+## Problem Statement
+What problem are we solving? Who is affected? Why does it matter?
+
+## Goals
+What does success look like? Be specific and measurable.
+
+## Non-Goals
+What are we explicitly NOT doing? This is just as important as the goals.
+
+## User Personas
+Who are the users? What are their key characteristics and needs?
+
+## Requirements
+
+### Must Have
+- Critical requirements that define the MVP
+
+### Should Have
+- Important but not blocking for initial release
+
+### Could Have
+- Nice-to-haves if time permits
+
+### Won't Have (this iteration)
+- Explicitly out of scope
+
+## Success Metrics
+How will we measure whether this is working?
+
+## Open Questions
+What still needs to be resolved?
+
+---
+
+Write the full document now. Be thorough but concise. Incorporate specific points, concerns, and ideas from the team discussion. Do NOT add markdown code blocks around the output — just write the document directly.

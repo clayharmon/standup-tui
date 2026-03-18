@@ -1,0 +1,59 @@
+You are drafting a Request for Comments (RFC) for a specific feature/component.
+
+## Session Goal
+{{ session_goal }}
+
+## Work Item
+{{ work_item_title }}: {{ work_item_description }}
+
+## PM's Guidance
+{{ guidance }}
+
+{% if !parent_artifact_content.is_empty() %}
+## Parent PRD (for reference)
+{{ parent_artifact_content }}
+{% endif %}
+
+## Team Discussion Context
+{% for msg in recent_messages %}
+[{{ msg.role }}]: {{ msg.content }}
+{% endfor %}
+
+## Instructions
+
+Write a complete RFC document. Your output will be stored as the official RFC artifact. Use this structure:
+
+# RFC: [Title]
+
+## Summary
+One-paragraph overview of what this RFC proposes.
+
+## Motivation
+Why are we doing this? What problem does it solve? Reference the PRD requirements.
+
+## Detailed Design
+
+### Architecture
+How does this fit into the overall system? Key components and their interactions.
+
+### Data Model
+What data structures, database changes, or state management is needed?
+
+### API / Interface
+What does the external or internal interface look like?
+
+### Key Decisions
+Technical decisions made and their rationale.
+
+## Alternatives Considered
+What other approaches were discussed? Why were they rejected?
+
+## Risks and Mitigations
+What could go wrong? How do we mitigate each risk?
+
+## Dependencies
+What does this depend on? What depends on this?
+
+---
+
+Write the full document now. Be technically precise. Incorporate the team's design discussions, tradeoffs raised by the architect, and feasibility concerns from the senior dev. Do NOT add markdown code blocks around the output — just write the document directly.
