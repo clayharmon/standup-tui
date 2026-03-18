@@ -2,51 +2,86 @@
 
 A Rust TUI that simulates a 6-person AI dev team. Each team member is a Claude agent with persistent vector-DB memory. The team collaborates to produce PRDs, RFCs, User Stories, and Implementation Plans that feed into [oven-cli](~/dev/oven-cli) for execution.
 
+**Read `ROADMAP.md` first** — it has the full implementation plan, what's done, what's next, and all design decisions. This file covers conventions only.
+
 ## Architecture
 
 Cargo workspace with 4 crates:
 - `team-db` - SQLite + sqlite-vec database layer
-- `team-api` - Claude and Voyage AI HTTP clients
-- `team-core` - Domain logic: agents, memory, phases, orchestration, config
+- `team-api` - Claude and Voyage AI HTTP clients (streaming SSE, embeddings, rate limiting)
+- `team-core` - Domain logic: agents, memory, phases, orchestration, config, askama templates
 - `team-tui` - Ratatui TUI application (binary crate, binary name: `team`)
 
 Dependency graph: `team-tui -> team-core -> {team-db, team-api}`
 
+## Project structure
+```
+crates/
+  team-db/
+    src/lib.rs                  open(), configure(), MIGRATIONS (LazyLock)
+    src/sessions.rs             Session CRUD
+    src/messages.rs             Message insert/query (by session, recent, count)
+    src/artifacts.rs            Artifact CRUD with versioning (parent_id chain)
+    src/memories.rs             Memory CRUD, per-agent namespace, cross-agent query
+    src/agent_state.rs          Agent session upsert (ON CONFLICT DO UPDATE)
+    src/cost_log.rs             Cost tracking insert, sum by session/agent
+    migrations/                 001_core.sql, 002_memory_vectors.sql, 003_cost_tracking.sql
+  team-api/
+    src/client.rs               ClaudeClient trait + RealClaudeClient (reqwest + async-stream SSE)
+    src/streaming.rs            SSE event parser (message_start, content_block_delta, etc.)
+    src/embeddings.rs           VoyageClient trait + RealVoyageClient
+    src/rate_limit.rs           with_retry() exponential backoff, estimate_tokens()
+    src/types.rs                ApiMessage, CostInfo, MessagesRequest, EmbeddingRequest/Response
+  team-core/
+    src/agents/mod.rs           AgentRole enum (6 members), expertise, model tiers, mention names
+    src/agents/prompts.rs       build_system_prompt() via askama, phase_context()
+    src/config/mod.rs           Config (TOML), load(), validate(), effective_model()
+    src/phases/mod.rs           Phase enum, state machine (next, can_transition_to)
+    templates/agents/           6 system prompt templates (pm, ux, architect, senior_dev, jr1, jr2)
+    templates/phases/           4 phase context templates (discovery, rfc, user_stories, impl_plan)
+  team-tui/
+    src/main.rs                 Entry point (stub, TUI not yet implemented)
+tests/
+  common/mod.rs                 Shared test helpers (stub)
+```
+
 ## Team members
 
-| Role | Model | Lens |
-|------|-------|------|
-| PM | Sonnet | Customer value, scope, priorities. Orchestrator. |
-| UX | Sonnet | User flows, edge cases, accessibility |
-| Architect | Sonnet | Tradeoffs, constraints, scalability. Devil's advocate. |
-| Senior Dev | Sonnet | Implementation feasibility, patterns. Devil's advocate. |
-| Junior Dev 1 | Haiku | Clarifying questions, surfaces assumptions |
-| Junior Dev 2 | Haiku | "Wait, what about..." questions |
+| Role | Model | DB Key | Mention | Special |
+|------|-------|--------|---------|---------|
+| PM | Sonnet | `pm` | `@pm` | Orchestrator — decides who speaks |
+| UX | Sonnet | `ux` | `@ux` | User flows, edge cases |
+| Architect | Sonnet | `architect` | `@arch` | Devil's advocate, system design |
+| Senior Dev | Sonnet | `senior_dev` | `@senior` | Devil's advocate, implementation |
+| Junior Dev 1 | Haiku | `junior_dev_1` | `@jr1` | Clarifying questions |
+| Junior Dev 2 | Haiku | `junior_dev_2` | `@jr2` | "What about..." questions |
 
 ## Phases
 
-Discovery -> RFC -> User Stories -> Implementation Plan (terminal)
+`Discovery -> RFC -> UserStories -> ImplPlan` (terminal)
 
-## Tech stack
-
-- Rust (edition 2024), tokio async runtime
-- ratatui + crossterm (TUI)
-- rusqlite bundled + sqlite-vec (database + vector memory)
-- reqwest + reqwest-eventsource (Claude API streaming, Voyage embeddings)
-- askama for compile-time agent prompt templates
-- anyhow for error handling
-- tracing for logging
+Each phase produces an artifact: PRD, RFC, User Stories, Implementation Plan.
+Phase transitions require previous artifact to be "approved". `Phase::next()` is `const fn`.
 
 ## Formatting
 
 `rustfmt.toml` at repo root. Run `cargo +nightly fmt` (import grouping requires nightly).
+```toml
+edition = "2024"
+max_width = 100
+tab_spaces = 4
+use_small_heuristics = "Max"
+imports_granularity = "Crate"
+group_imports = "StdExternalCrate"
+```
 
 ## Linting
 
-Run `cargo clippy --all-targets -- -D warnings`. Configured in workspace `Cargo.toml`:
-- `unsafe_code = "forbid"` (exception: single `sqlite3_auto_extension` call in team-db)
+Run `cargo clippy --all-targets --all-features -- -D warnings`. Configured in workspace `Cargo.toml`:
+- `unsafe_code = "forbid"` (one exception: `sqlite3_auto_extension` call in team-db for sqlite-vec)
 - All clippy warnings denied
 - Pedantic + nursery warnings enabled
+- Allowed: `module_name_repetitions`, `must_use_candidate`, `missing_errors_doc`, `missing_panics_doc`
 
 ## Code conventions
 
@@ -56,17 +91,22 @@ Run `cargo clippy --all-targets -- -D warnings`. Configured in workspace `Cargo.
 - One responsibility per file. No utility dumping grounds.
 - Three similar lines > premature abstraction.
 - No unnecessary abstractions, no over-engineering.
+- Traits for all external dependencies (`ClaudeClient`, `VoyageClient`) to enable mocking.
+- `const fn` wherever clippy suggests it.
+- Agent prompt templates use askama (compile-time). Templates live in `crates/team-core/templates/`.
 
 ## Database conventions
 
-SQLite with these pragmas on every connection:
+SQLite at `~/.local/share/team/team.db`. Pragmas on every connection:
 ```rust
 conn.pragma_update(None, "journal_mode", "WAL")?;
 conn.pragma_update(None, "synchronous", "NORMAL")?;
 conn.pragma_update(None, "busy_timeout", "5000")?;
 conn.pragma_update(None, "foreign_keys", "ON")?;
 ```
-Migrations via `rusqlite_migration` (`LazyLock<Migrations>`).
+Migrations via `rusqlite_migration` (`LazyLock<Migrations>` in `team-db/src/lib.rs`).
+Async sharing via `Arc<tokio::sync::Mutex<Connection>>`.
+In-memory DB for tests: `team_db::open_in_memory()`.
 
 ## Testing
 
@@ -74,10 +114,12 @@ Migrations via `rusqlite_migration` (`LazyLock<Migrations>`).
 - **Integration tests**: `tests/` directory.
 - **Database tests**: `open_in_memory()` with migrations. Real SQLite, no mocks.
 - **Async tests**: `#[tokio::test]`.
-- **External API mocking**: Traits for Claude/Voyage clients, mock with mockall. Never call real APIs in tests.
-- **Property tests**: proptest for serialization roundtrips, state machines.
+- **External API mocking**: Traits for Claude/Voyage clients. Use `wiremock` for HTTP mocking, `mockall` for trait mocking. Never call real APIs in tests.
+- **Property tests**: proptest for serialization roundtrips, state machines, SSE parser robustness.
+- **TUI tests**: `ratatui::backend::TestBackend` for widget rendering assertions.
 - **Test runner**: cargo-nextest.
 - **Coverage**: cargo-llvm-cov, 85% line coverage minimum.
+- **Current count**: 87 tests (37 db + 18 api + 32 core).
 
 ## CI pipeline
 
@@ -87,3 +129,35 @@ Run locally with `just ci` (or `just check` for quick subset without coverage/de
 - `test` - cargo-nextest
 - `coverage` - cargo-llvm-cov with 85% threshold
 - `deny` - cargo-deny for license/advisory/source audits
+
+## Commit convention
+
+Atomic conventional commits. Run `cargo +nightly fmt --all` and `cargo clippy --all-targets --all-features -- -D warnings` before every commit.
+
+Format: `type(scope): description`
+- Types: `feat`, `fix`, `test`, `chore`, `refactor`
+- Scopes: `db`, `api`, `core`, `tui`
+
+## Key dependencies
+
+| Purpose | Crate | Version |
+|---------|-------|---------|
+| Async | tokio (full) | 1 |
+| Errors | anyhow | 1 |
+| DB | rusqlite (bundled) + rusqlite_migration | 0.32 / 1 |
+| HTTP | reqwest (json, stream) + reqwest-eventsource | 0.12 / 0.6 |
+| TUI | ratatui + crossterm | 0.29 / 0.28 |
+| Templates | askama | 0.14 |
+| Config | toml + dirs | 0.8 / 6 |
+| SSE streaming | async-stream | 0.3 |
+| Serialization | serde + serde_json | 1 |
+| Testing | mockall, proptest, rstest, wiremock, tempfile | latest |
+
+## Config
+
+Location: `~/.config/team/config.toml`. Env var overrides: `ANTHROPIC_API_KEY`, `VOYAGE_API_KEY`.
+See `crates/team-core/src/config/mod.rs` for the full `Config` struct with defaults and validation.
+
+## Sibling project: oven-cli
+
+Located at `~/dev/oven-cli`. This project's output (implementation plans) feeds into oven-cli's local issue system (`.oven/issues/NNN-title.md`). Oven-cli then orchestrates Claude Code agents to implement the plans. The two projects share Rust conventions (same rustfmt, clippy, testing patterns). Reference oven-cli's `CLAUDE.md` and codebase for pattern examples.
