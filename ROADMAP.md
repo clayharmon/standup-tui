@@ -6,7 +6,7 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ## Current Status
 
-**191 tests passing, 0 clippy warnings, 21 commits on main. Full pipeline wired end-to-end.**
+**245 tests passing, 0 clippy warnings. Full pipeline wired end-to-end with autonomous heartbeat.**
 
 ### Completed
 
@@ -114,16 +114,30 @@ Rust TUI that simulates a 6-person AI dev team. Each member is a Claude agent wi
 
 ---
 
+#### Autonomous Heartbeat & Work Item Tree
+- Migration 005: `work_items` table with parent-child tree structure, `artifacts.work_item_id` FK
+- `team-db/work_items.rs`: CRUD for work items (create, get, list, children, status/phase updates, count_by_status)
+- `team-core/orchestrator/actions.rs`: `PmAction` enum (Discuss, DraftArtifact, ReviseArtifact, ApproveAndAdvance, CreateWorkItems, AskUser, SessionComplete) with serde tagged parsing + fallback
+- `team-core/work_items.rs`: business logic (create_work_items, activate_next, complete_work_item, all_complete, summary_for_prompt)
+- `team-core/orchestrator/steering.rs`: steering prompt builder (full session state + available actions)
+- `team-core/orchestrator/drafting.rs`: artifact drafting prompts (PRD, RFC, user stories, impl plan) with parent artifact context
+- `team-tui/backend/heartbeat.rs`: turn-based heartbeat loop — PM evaluates state, decides action, executes, signals next beat
+- Autopilot state: auto-enables on session start, `/auto` toggle, `/pause`, user interjection buffering, 200-beat safety limit
+- **54 new tests** (245 total)
+
+---
+
 ### Remaining Work
 
 #### Future: Enhancements
 - Real-time line-by-line streaming (currently waits for full claude response)
-- Session goal prompt on first launch (currently auto-creates)
 - Wire `/next-phase` and `/export` to actual backend calls
 - Memory extraction: post-response Haiku call to extract decisions/preferences/insights
 - Voyage API integration for embedding generation on memory storage
+- Work item phase tracking in TUI (show active work item in status bar)
+- Artifact panel auto-refresh when new artifacts are drafted
+- Session cycling: after session_complete, prompt for next goal
 - `cargo llvm-cov` coverage audit to hit 85%
-- Hit 85% line coverage with `cargo llvm-cov`
 - `just ci` passes clean
 
 ---
