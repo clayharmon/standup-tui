@@ -464,29 +464,56 @@ async fn run_heartbeat_inner(
         }
 
         PmAction::ApproveAndAdvance { work_item_id, pm_commentary } => {
+            let conn = db.lock().await;
+            if let Some(wi_id) = work_item_id {
+                // Verify an artifact exists before approving. If the draft was blocked
+                // (e.g. by the discussion guard), we must not silently advance.
+                if !has_artifact_for_work_item(&conn, session_id, wi_id)? {
+                    tracing::warn!(
+                        wi_id,
+                        "PM tried to approve work item with no artifact, redirecting to draft"
+                    );
+                    let _ = tx.send(AppEvent::AgentStreamChunk {
+                        agent: AgentRole::Pm,
+                        text: "Cannot approve — no artifact has been drafted for this work item \
+                               yet. Let's draft it first."
+                            .to_string(),
+                    });
+                    let _ = tx.send(AppEvent::AgentStreamEnd {
+                        agent: AgentRole::Pm,
+                        cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                    });
+                    return Ok(());
+                }
+
+                approve_latest_artifact_for_work_item(&conn, session_id, wi_id)?;
+                standup_core::work_items::complete_work_item(&conn, wi_id)?;
+            } else {
+                // Approve the PRD (session-level) and advance to RFC phase
+                let prd = standup_db::artifacts::get_latest_by_type(&conn, session_id, "prd")?;
+                if prd.is_none() {
+                    tracing::warn!("PM tried to approve PRD but none exists, ignoring");
+                    let _ = tx.send(AppEvent::AgentStreamChunk {
+                        agent: AgentRole::Pm,
+                        text: "Cannot approve — no PRD has been drafted yet. Let's draft it first."
+                            .to_string(),
+                    });
+                    let _ = tx.send(AppEvent::AgentStreamEnd {
+                        agent: AgentRole::Pm,
+                        cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                    });
+                    return Ok(());
+                }
+                standup_db::artifacts::update_status(&conn, prd.unwrap().id, "approved")?;
+                standup_db::sessions::update_phase(&conn, session_id, "rfc")?;
+            }
+
             let commentary = pm_commentary.unwrap_or_else(|| "Approved.".into());
             let _ = tx.send(AppEvent::AgentStreamChunk { agent: AgentRole::Pm, text: commentary });
             let _ = tx.send(AppEvent::AgentStreamEnd {
                 agent: AgentRole::Pm,
                 cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
             });
-
-            let conn = db.lock().await;
-            if let Some(wi_id) = work_item_id {
-                // Approve the latest artifact for this work item and mark complete.
-                // Don't advance session phase here — that happens in CreateWorkItems
-                // when the PM breaks the approved artifact into children at the next level.
-                approve_latest_artifact_for_work_item(&conn, session_id, wi_id)?;
-                standup_core::work_items::complete_work_item(&conn, wi_id)?;
-            } else {
-                // Approve the PRD (session-level) and advance to RFC phase
-                if let Some(prd) =
-                    standup_db::artifacts::get_latest_by_type(&conn, session_id, "prd")?
-                {
-                    standup_db::artifacts::update_status(&conn, prd.id, "approved")?;
-                }
-                standup_db::sessions::update_phase(&conn, session_id, "rfc")?;
-            }
         }
 
         PmAction::CreateWorkItems { parent_work_item_id, items } => {
@@ -629,19 +656,31 @@ fn load_work_item_context(
     Ok((title, description, parent_content))
 }
 
+/// Check whether any artifact exists for a given work item.
+fn has_artifact_for_work_item(
+    conn: &rusqlite::Connection,
+    session_id: &str,
+    work_item_id: i64,
+) -> anyhow::Result<bool> {
+    let artifacts = standup_db::artifacts::list_by_session(conn, session_id)?;
+    Ok(artifacts.iter().any(|a| a.work_item_id == Some(work_item_id)))
+}
+
 /// Approve the latest artifact associated with a work item.
+///
+/// Callers must verify an artifact exists (via [`has_artifact_for_work_item`])
+/// before calling this function.
 fn approve_latest_artifact_for_work_item(
     conn: &rusqlite::Connection,
     session_id: &str,
     work_item_id: i64,
 ) -> anyhow::Result<()> {
-    // Find the latest artifact for this session that matches the work item
     let artifacts = standup_db::artifacts::list_by_session(conn, session_id)?;
-    let latest =
-        artifacts.iter().filter(|a| a.work_item_id == Some(work_item_id)).max_by_key(|a| a.version);
+    let latest = artifacts
+        .iter()
+        .filter(|a| a.work_item_id == Some(work_item_id))
+        .max_by_key(|a| a.version)
+        .ok_or_else(|| anyhow::anyhow!("no artifact found for work item {work_item_id}"))?;
 
-    if let Some(artifact) = latest {
-        standup_db::artifacts::update_status(conn, artifact.id, "approved")?;
-    }
-    Ok(())
+    standup_db::artifacts::update_status(conn, latest.id, "approved")
 }
