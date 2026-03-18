@@ -5,13 +5,67 @@ use rusqlite::Connection;
 
 use crate::orchestrator::actions::WorkItemSpec;
 
+/// Map work item tree depth to the phase it belongs to.
+///
+/// - Depth 0 (top-level, from PRD breakdown): RFC phase
+/// - Depth 1 (children of RFC items): User Stories phase
+/// - Depth 2+ (grandchildren): Implementation Plan phase
+pub const fn phase_for_depth(depth: u32) -> &'static str {
+    match depth {
+        0 => "rfc",
+        1 => "user_stories",
+        _ => "impl_plan",
+    }
+}
+
+/// Map work item tree depth to the artifact type it should produce.
+pub const fn expected_artifact_type(depth: u32) -> &'static str {
+    match depth {
+        0 => "rfc",
+        1 => "user_story",
+        _ => "impl_plan",
+    }
+}
+
+/// Compute the tree depth of a work item (0 = top-level, no parent).
+pub fn compute_depth(conn: &Connection, item_id: i64) -> anyhow::Result<u32> {
+    let item = team_db::work_items::get(conn, item_id)?
+        .ok_or_else(|| anyhow::anyhow!("work item not found: {item_id}"))?;
+    let mut depth = 0u32;
+    let mut current_parent = item.parent_id;
+    while let Some(pid) = current_parent {
+        depth += 1;
+        let parent = team_db::work_items::get(conn, pid)?
+            .ok_or_else(|| anyhow::anyhow!("parent work item not found: {pid}"))?;
+        current_parent = parent.parent_id;
+    }
+    Ok(depth)
+}
+
+/// Get the expected artifact type for a work item based on its tree depth.
+pub fn expected_artifact_for_work_item(
+    conn: &Connection,
+    work_item_id: i64,
+) -> anyhow::Result<&'static str> {
+    let depth = compute_depth(conn, work_item_id)?;
+    Ok(expected_artifact_type(depth))
+}
+
 /// Create multiple work items as children of a parent (or top-level if `parent_id` is `None`).
+///
+/// Phase is derived from tree depth (see [`phase_for_depth`]).
 pub fn create_work_items(
     conn: &Connection,
     session_id: &str,
     parent_id: Option<i64>,
     specs: &[WorkItemSpec],
 ) -> anyhow::Result<Vec<i64>> {
+    let child_depth = match parent_id {
+        None => 0,
+        Some(pid) => compute_depth(conn, pid)? + 1,
+    };
+    let phase = phase_for_depth(child_depth);
+
     let mut ids = Vec::with_capacity(specs.len());
     for (i, spec) in specs.iter().enumerate() {
         let id = team_db::work_items::create(
@@ -21,7 +75,7 @@ pub fn create_work_items(
                 parent_id,
                 title: &spec.title,
                 description: &spec.description,
-                phase: "rfc",
+                phase,
                 sort_order: i64::try_from(i).unwrap_or(0),
             },
         )
@@ -87,10 +141,11 @@ fn render_item(
         "active" => "[>]",
         _ => "[ ]",
     };
+    let artifact = expected_artifact_type(u32::try_from(depth).unwrap_or(2));
     let _ = writeln!(
         output,
-        "{indent}{status_icon} #{} {} (phase: {}, status: {})",
-        item.id, item.title, item.phase, item.status,
+        "{indent}{status_icon} #{} {} (needs: {}, status: {})",
+        item.id, item.title, artifact, item.status,
     );
     if !item.description.is_empty() {
         let _ = writeln!(output, "{indent}    {}", item.description);
@@ -115,7 +170,66 @@ mod tests {
     }
 
     #[test]
-    fn create_work_items_returns_ids() {
+    fn phase_for_depth_maps_correctly() {
+        assert_eq!(phase_for_depth(0), "rfc");
+        assert_eq!(phase_for_depth(1), "user_stories");
+        assert_eq!(phase_for_depth(2), "impl_plan");
+        assert_eq!(phase_for_depth(3), "impl_plan");
+    }
+
+    #[test]
+    fn expected_artifact_type_maps_correctly() {
+        assert_eq!(expected_artifact_type(0), "rfc");
+        assert_eq!(expected_artifact_type(1), "user_story");
+        assert_eq!(expected_artifact_type(2), "impl_plan");
+        assert_eq!(expected_artifact_type(3), "impl_plan");
+    }
+
+    #[test]
+    fn compute_depth_top_level() {
+        let conn = setup();
+        let ids = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[WorkItemSpec { title: "Feature".into(), description: String::new() }],
+        )
+        .unwrap();
+        assert_eq!(compute_depth(&conn, ids[0]).unwrap(), 0);
+    }
+
+    #[test]
+    fn compute_depth_nested() {
+        let conn = setup();
+        let top = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[WorkItemSpec { title: "Feature".into(), description: String::new() }],
+        )
+        .unwrap();
+        let mid = create_work_items(
+            &conn,
+            "s1",
+            Some(top[0]),
+            &[WorkItemSpec { title: "Story".into(), description: String::new() }],
+        )
+        .unwrap();
+        let leaf = create_work_items(
+            &conn,
+            "s1",
+            Some(mid[0]),
+            &[WorkItemSpec { title: "Task".into(), description: String::new() }],
+        )
+        .unwrap();
+
+        assert_eq!(compute_depth(&conn, top[0]).unwrap(), 0);
+        assert_eq!(compute_depth(&conn, mid[0]).unwrap(), 1);
+        assert_eq!(compute_depth(&conn, leaf[0]).unwrap(), 2);
+    }
+
+    #[test]
+    fn create_work_items_top_level_gets_rfc_phase() {
         let conn = setup();
         let specs = vec![
             WorkItemSpec { title: "Auth".into(), description: "Login system".into() },
@@ -127,14 +241,16 @@ mod tests {
 
         let item = team_db::work_items::get(&conn, ids[0]).unwrap().unwrap();
         assert_eq!(item.title, "Auth");
+        assert_eq!(item.phase, "rfc");
         assert_eq!(item.sort_order, 0);
 
         let item2 = team_db::work_items::get(&conn, ids[1]).unwrap().unwrap();
+        assert_eq!(item2.phase, "rfc");
         assert_eq!(item2.sort_order, 1);
     }
 
     #[test]
-    fn create_work_items_with_parent() {
+    fn create_work_items_children_get_user_stories_phase() {
         let conn = setup();
         let parent_specs = vec![WorkItemSpec { title: "Auth".into(), description: String::new() }];
         let parent_ids = create_work_items(&conn, "s1", None, &parent_specs).unwrap();
@@ -146,8 +262,62 @@ mod tests {
         let child_ids = create_work_items(&conn, "s1", Some(parent_ids[0]), &child_specs).unwrap();
         assert_eq!(child_ids.len(), 2);
 
+        let child = team_db::work_items::get(&conn, child_ids[0]).unwrap().unwrap();
+        assert_eq!(child.phase, "user_stories");
+
         let children = team_db::work_items::get_children(&conn, parent_ids[0]).unwrap();
         assert_eq!(children.len(), 2);
+    }
+
+    #[test]
+    fn create_work_items_grandchildren_get_impl_plan_phase() {
+        let conn = setup();
+        let top = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[WorkItemSpec { title: "Auth".into(), description: String::new() }],
+        )
+        .unwrap();
+        let mid = create_work_items(
+            &conn,
+            "s1",
+            Some(top[0]),
+            &[WorkItemSpec { title: "Login story".into(), description: String::new() }],
+        )
+        .unwrap();
+        let leaf = create_work_items(
+            &conn,
+            "s1",
+            Some(mid[0]),
+            &[WorkItemSpec { title: "Add login route".into(), description: String::new() }],
+        )
+        .unwrap();
+
+        let item = team_db::work_items::get(&conn, leaf[0]).unwrap().unwrap();
+        assert_eq!(item.phase, "impl_plan");
+    }
+
+    #[test]
+    fn expected_artifact_for_work_item_matches_depth() {
+        let conn = setup();
+        let top = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[WorkItemSpec { title: "Feature".into(), description: String::new() }],
+        )
+        .unwrap();
+        let mid = create_work_items(
+            &conn,
+            "s1",
+            Some(top[0]),
+            &[WorkItemSpec { title: "Story".into(), description: String::new() }],
+        )
+        .unwrap();
+
+        assert_eq!(expected_artifact_for_work_item(&conn, top[0]).unwrap(), "rfc");
+        assert_eq!(expected_artifact_for_work_item(&conn, mid[0]).unwrap(), "user_story");
     }
 
     #[test]
@@ -208,17 +378,22 @@ mod tests {
     }
 
     #[test]
-    fn summary_for_prompt_with_tree() {
+    fn summary_shows_expected_artifact_types() {
         let conn = setup();
-        let parent_specs = vec![
-            WorkItemSpec { title: "Auth".into(), description: "User auth".into() },
-            WorkItemSpec { title: "API".into(), description: "REST API".into() },
-        ];
-        let ids = create_work_items(&conn, "s1", None, &parent_specs).unwrap();
-        team_db::work_items::update_status(&conn, ids[0], "active").unwrap();
+        let top = create_work_items(
+            &conn,
+            "s1",
+            None,
+            &[
+                WorkItemSpec { title: "Auth".into(), description: "User auth".into() },
+                WorkItemSpec { title: "API".into(), description: "REST API".into() },
+            ],
+        )
+        .unwrap();
+        team_db::work_items::update_status(&conn, top[0], "active").unwrap();
 
         let child_specs = vec![WorkItemSpec { title: "Login".into(), description: String::new() }];
-        create_work_items(&conn, "s1", Some(ids[0]), &child_specs).unwrap();
+        create_work_items(&conn, "s1", Some(top[0]), &child_specs).unwrap();
 
         let summary = summary_for_prompt(&conn, "s1").unwrap();
         assert!(summary.contains("[>] #"));
@@ -226,5 +401,8 @@ mod tests {
         assert!(summary.contains("API"));
         assert!(summary.contains("Login"));
         assert!(summary.contains("User auth"));
+        // Top-level items show "needs: rfc", children show "needs: user_story"
+        assert!(summary.contains("needs: rfc"));
+        assert!(summary.contains("needs: user_story"));
     }
 }
