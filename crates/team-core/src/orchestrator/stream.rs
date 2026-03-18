@@ -46,7 +46,7 @@ pub fn parse_result_line(line: &str) -> Option<StreamResult> {
     match event {
         StreamEvent::Result { result } => Some(StreamResult {
             output: String::new(),
-            cost_usd: result.cost_usd.unwrap_or(0.0),
+            cost_usd: result.total_cost_usd.unwrap_or(0.0),
             duration_ms: result.duration_ms.unwrap_or(0),
             turns: result.num_turns.unwrap_or(0),
             session_id: result.session_id,
@@ -106,7 +106,9 @@ enum ContentBlock {
 
 #[derive(Deserialize)]
 struct ResultData {
-    cost_usd: Option<f64>,
+    // Claude CLI uses total_cost_usd, not cost_usd
+    #[serde(alias = "cost_usd")]
+    total_cost_usd: Option<f64>,
     duration_ms: Option<u64>,
     num_turns: Option<u32>,
     session_id: String,

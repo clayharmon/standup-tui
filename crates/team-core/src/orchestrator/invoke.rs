@@ -50,7 +50,7 @@ impl CommandRunner for RealCommandRunner {
         );
 
         let mut cmd = Command::new("claude");
-        cmd.args(["-p", "--output-format", "stream-json"])
+        cmd.args(["-p", "--verbose", "--output-format", "stream-json"])
             .current_dir(working_dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
