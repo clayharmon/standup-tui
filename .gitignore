@@ -1,0 +1,7 @@
+/target
+Cargo.lock
+lcov.info
+.env
+*.db
+*.db-wal
+*.db-shm
