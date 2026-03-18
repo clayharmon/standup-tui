@@ -33,8 +33,8 @@ impl AgentRole {
 
     pub const fn model(self) -> &'static str {
         match self {
-            Self::Pm | Self::Architect | Self::SeniorDev | Self::Ux => "claude-sonnet-4-20250514",
-            Self::JuniorDev1 | Self::JuniorDev2 => "claude-haiku-4-20250414",
+            Self::Pm | Self::Architect | Self::SeniorDev | Self::Ux => "sonnet",
+            Self::JuniorDev1 | Self::JuniorDev2 => "haiku",
         }
     }
 

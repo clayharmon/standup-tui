@@ -83,7 +83,13 @@ impl CommandRunner for RealCommandRunner {
         }
 
         if !output.status.success() {
-            tracing::error!(status = %output.status, stderr = %stderr_str, "claude CLI failed");
+            let stdout_str = String::from_utf8_lossy(&output.stdout);
+            tracing::error!(
+                status = %output.status,
+                stderr = %stderr_str,
+                stdout = %stdout_str,
+                "claude CLI failed"
+            );
             anyhow::bail!("claude CLI exited with {}: {stderr_str}", output.status);
         }
 
