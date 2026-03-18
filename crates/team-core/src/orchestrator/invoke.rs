@@ -63,12 +63,11 @@ impl CommandRunner for RealCommandRunner {
         let mut child =
             cmd.spawn().context("spawning claude CLI — is `claude` installed and in PATH?")?;
 
-        // Write prompt to stdin, then drop to send EOF
-        {
-            let mut stdin = child.stdin.take().context("capturing claude stdin")?;
-            stdin.write_all(prompt.as_bytes()).await.context("writing prompt")?;
-            stdin.shutdown().await.context("closing stdin")?;
-        } // stdin dropped here — sends EOF to claude
+        // Write prompt via stdin, then drop to send EOF (matches oven-cli pattern)
+        let mut stdin = child.stdin.take().context("capturing claude stdin")?;
+        stdin.write_all(prompt.as_bytes()).await.context("writing prompt")?;
+        stdin.shutdown().await.context("closing stdin")?;
+        drop(stdin);
 
         tracing::info!("waiting for claude response...");
 
