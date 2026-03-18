@@ -61,32 +61,6 @@ pub struct MessagesRequest<'a> {
     pub messages: &'a [ApiMessage],
 }
 
-/// Request body for the Voyage Embeddings API.
-#[derive(Debug, Serialize)]
-pub struct EmbeddingRequest<'a> {
-    pub model: &'a str,
-    pub input: &'a [String],
-    pub input_type: &'a str,
-}
-
-/// Response from the Voyage Embeddings API.
-#[derive(Debug, Deserialize)]
-pub struct EmbeddingResponse {
-    pub data: Vec<EmbeddingData>,
-    pub usage: EmbeddingUsage,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct EmbeddingData {
-    pub embedding: Vec<f32>,
-    pub index: usize,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct EmbeddingUsage {
-    pub total_tokens: u32,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

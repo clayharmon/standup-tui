@@ -16,7 +16,6 @@ pub struct Config {
 #[serde(default)]
 pub struct ApiConfig {
     pub claude_api_key: Option<String>,
-    pub voyage_api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -117,9 +116,6 @@ impl Config {
         // Environment variable overrides
         if let Ok(key) = std::env::var("ANTHROPIC_API_KEY") {
             config.api.claude_api_key = Some(key);
-        }
-        if let Ok(key) = std::env::var("VOYAGE_API_KEY") {
-            config.api.voyage_api_key = Some(key);
         }
 
         config.validate()?;
