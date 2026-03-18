@@ -54,6 +54,7 @@ impl CommandRunner for RealCommandRunner {
         let mut cmd = Command::new("claude");
         cmd.args(["-p", "--verbose", "--output-format", "stream-json"])
             .args(["--model", model])
+            .args(["--allowedTools", "Edit,Write,Read,Glob,Grep,Bash"])
             .current_dir(working_dir)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
