@@ -126,63 +126,8 @@ async fn run_app(
                         } else {
                             match handle_key(app, key) {
                                 InputAction::Submit(text, mentions) => {
-                                    match parse_command(&text) {
-                                        Some(actions::Action::Resume) => {
-                                            open_session_picker(app, db).await;
-                                        }
-                                        Some(actions::Action::ToggleAutopilot) => {
-                                            toggle_autopilot(app, db, &event_tx);
-                                        }
-                                        Some(actions::Action::Pause) => {
-                                            app.autopilot = false;
-                                            app.status_message = Some("Autopilot paused".into());
-                                        }
-                                        Some(_action) => {
-                                            handle_action(app);
-                                        }
-                                        None => {
-                                            // Auto-start session on first message
-                                            if app.session_id.is_none() {
-                                                let goal = truncate_goal(&text);
-                                                if let Err(e) =
-                                                    backend::session_manager::start_session(
-                                                        db, app, &goal,
-                                                    )
-                                                    .await
-                                                {
-                                                    app.status_message =
-                                                        Some(format!("Error: {e}"));
-                                                    continue;
-                                                }
-                                                // Auto-enable autopilot on session start
-                                                app.autopilot = true;
-                                                app.beat_count = 0;
-                                            }
-
-                                            if let Some(sid) = app.session_id.clone() {
-                                                // If autopilot is already running, buffer as interjection
-                                                if app.autopilot && app.beat_count > 0 && !app.messages.is_empty() {
-                                                    app.push_message("You", &text, true);
-                                                    app.user_interjection = Some(text);
-                                                    app.status_message = Some("Message queued for next heartbeat".into());
-                                                } else {
-                                                    app.push_message("You", &text, true);
-                                                    app.status_message =
-                                                        Some("Thinking...".into());
-
-                                                    let tx = event_tx.clone();
-                                                    let db_clone = db.clone();
-                                                    let phase = app.phase;
-                                                    tokio::spawn(
-                                                        backend::discussion::run_discussion(
-                                                            db_clone, tx, sid, phase, text,
-                                                            mentions,
-                                                        ),
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    }
+                                    handle_submit(app, db, &event_tx, text, mentions)
+                                        .await;
                                 }
                                 InputAction::Quit => return Ok(()),
                                 InputAction::None => {
@@ -301,8 +246,75 @@ struct HeartbeatRequest {
     interjection: Option<String>,
 }
 
-fn handle_action(app: &mut App) {
-    app.status_message = Some("Command received".into());
+/// Handle a submitted message or slash command.
+#[cfg_attr(coverage_nightly, coverage(off))]
+async fn handle_submit(
+    app: &mut App,
+    db: &backend::DbConn,
+    event_tx: &mpsc::UnboundedSender<AppEvent>,
+    text: String,
+    mentions: Vec<team_core::agents::AgentRole>,
+) {
+    match parse_command(&text) {
+        Some(actions::Action::Resume) => {
+            open_session_picker(app, db).await;
+        }
+        Some(actions::Action::ToggleAutopilot) => {
+            toggle_autopilot(app, db, event_tx);
+        }
+        Some(actions::Action::NextPhase) => {
+            if let Err(e) = backend::session_manager::advance_phase(db, app).await {
+                app.status_message = Some(format!("Error: {e}"));
+            }
+        }
+        Some(actions::Action::Export) => match backend::exports_dir() {
+            Ok(dir) => {
+                if let Err(e) = backend::session_manager::export_artifacts(db, app, &dir).await {
+                    app.status_message = Some(format!("Error: {e}"));
+                }
+            }
+            Err(e) => {
+                app.status_message = Some(format!("Error: {e}"));
+            }
+        },
+        Some(actions::Action::Pause) => {
+            app.autopilot = false;
+            app.status_message = Some("Autopilot paused".into());
+        }
+        Some(_) => {}
+        None => {
+            // Auto-start session on first message
+            if app.session_id.is_none() {
+                let goal = truncate_goal(&text);
+                if let Err(e) = backend::session_manager::start_session(db, app, &goal).await {
+                    app.status_message = Some(format!("Error: {e}"));
+                    return;
+                }
+                // Auto-enable autopilot on session start
+                app.autopilot = true;
+                app.beat_count = 0;
+            }
+
+            if let Some(sid) = app.session_id.clone() {
+                // If autopilot is already running, buffer as interjection
+                if app.autopilot && app.beat_count > 0 && !app.messages.is_empty() {
+                    app.push_message("You", &text, true);
+                    app.user_interjection = Some(text);
+                    app.status_message = Some("Message queued for next heartbeat".into());
+                } else {
+                    app.push_message("You", &text, true);
+                    app.status_message = Some("Thinking...".into());
+
+                    let tx = event_tx.clone();
+                    let db_clone = db.clone();
+                    let phase = app.phase;
+                    tokio::spawn(backend::discussion::run_discussion(
+                        db_clone, tx, sid, phase, text, mentions,
+                    ));
+                }
+            }
+        }
+    }
 }
 
 /// Toggle autopilot mode. If turning on, spawn the first heartbeat.
@@ -648,6 +660,71 @@ mod tests {
         for content in &app.artifact_contents {
             assert!(content.is_empty());
         }
+    }
+
+    // -- handle_submit tests --
+
+    #[tokio::test]
+    async fn submit_export_no_session_shows_error() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+
+        handle_submit(&mut app, &db, &tx, "/export".into(), vec![]).await;
+        assert!(app.status_message.as_deref().unwrap().contains("Error"));
+    }
+
+    #[tokio::test]
+    async fn submit_export_with_session_exports() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+
+        backend::session_manager::start_session(&db, &mut app, "test").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Create an artifact to export
+        {
+            let conn = db.lock().await;
+            team_db::artifacts::create(
+                &conn,
+                &team_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "Test PRD",
+                    content: "# PRD",
+                    phase: "discovery",
+                    created_by: "pm",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        handle_submit(&mut app, &db, &tx, "/export".into(), vec![]).await;
+        assert!(app.status_message.as_deref().unwrap().contains("Exported 1"));
+    }
+
+    #[tokio::test]
+    async fn submit_next_phase_no_session_shows_error() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+
+        handle_submit(&mut app, &db, &tx, "/next-phase".into(), vec![]).await;
+        assert!(app.status_message.as_deref().unwrap().contains("Error"));
+    }
+
+    #[tokio::test]
+    async fn submit_pause_disables_autopilot() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+        app.autopilot = true;
+
+        handle_submit(&mut app, &db, &tx, "/pause".into(), vec![]).await;
+        assert!(!app.autopilot);
+        assert!(app.status_message.as_deref().unwrap().contains("paused"));
     }
 
     // -- truncate_goal tests --
