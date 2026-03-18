@@ -7,7 +7,7 @@ use standup_core::{
     config::MemoryConfig,
     memory::{self, extraction},
     orchestrator::{
-        invoke::{AgentInvocation, CommandRunner, RealCommandRunner},
+        invoke::{self, AgentInvocation, CommandRunner, RealCommandRunner},
         routing::{self, RecentMessage},
     },
     phases::Phase,
@@ -166,7 +166,7 @@ async fn run_discussion_inner(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments, clippy::significant_drop_tightening)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::significant_drop_tightening)]
 pub async fn invoke_speaker(
     db: &DbConn,
     tx: &mpsc::UnboundedSender<AppEvent>,
@@ -236,8 +236,17 @@ pub async fn invoke_speaker(
     // Signal streaming start
     let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
 
-    // Invoke claude CLI
-    let result = standup_core::orchestrator::invoke::invoke_agent(
+    // Create channel for incremental text chunks and forward to TUI event bus
+    let (chunk_tx, mut chunk_rx) = mpsc::unbounded_channel::<String>();
+    let tx_fwd = tx.clone();
+    let forward_task = tokio::spawn(async move {
+        while let Some(text) = chunk_rx.recv().await {
+            let _ = tx_fwd.send(AppEvent::AgentStreamChunk { agent: role, text });
+        }
+    });
+
+    // Invoke claude CLI with streaming
+    let invoke_result = invoke::invoke_agent_streaming(
         runner,
         &AgentInvocation {
             role,
@@ -245,12 +254,14 @@ pub async fn invoke_speaker(
             working_dir: working_dir.to_path_buf(),
             model_override: None,
         },
+        chunk_tx,
     )
     .await
-    .context("invoking agent")?;
+    .context("invoking agent");
 
-    // Send the response
-    let _ = tx.send(AppEvent::AgentStreamChunk { agent: role, text: result.output.clone() });
+    // Wait for all chunks to be forwarded before continuing
+    let _ = forward_task.await;
+    let result = invoke_result?;
 
     let actual_cost = result.cost_usd;
     let _ = tx.send(AppEvent::AgentStreamEnd {

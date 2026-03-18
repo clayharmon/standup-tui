@@ -5,7 +5,7 @@ use standup_core::{
     orchestrator::{
         actions::{PmAction, parse_pm_action},
         drafting::{self, DraftingContext},
-        invoke::{AgentInvocation, RealCommandRunner},
+        invoke::{self, AgentInvocation, RealCommandRunner},
         routing::RecentMessage,
         steering,
     },
@@ -281,7 +281,16 @@ async fn run_heartbeat_inner(
             })?;
 
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
-            let result = standup_core::orchestrator::invoke::invoke_agent(
+
+            let (chunk_tx, mut chunk_rx) = mpsc::unbounded_channel::<String>();
+            let tx_fwd = tx.clone();
+            let forward_task = tokio::spawn(async move {
+                while let Some(text) = chunk_rx.recv().await {
+                    let _ = tx_fwd.send(AppEvent::AgentStreamChunk { agent: role, text });
+                }
+            });
+
+            let invoke_result = invoke::invoke_agent_streaming(
                 &runner,
                 &AgentInvocation {
                     role,
@@ -289,12 +298,13 @@ async fn run_heartbeat_inner(
                     working_dir: working_dir.clone(),
                     model_override: None,
                 },
+                chunk_tx,
             )
             .await
-            .context("drafting agent call")?;
+            .context("drafting agent call");
 
-            let _ =
-                tx.send(AppEvent::AgentStreamChunk { agent: role, text: result.output.clone() });
+            let _ = forward_task.await;
+            let result = invoke_result?;
             let _ = tx.send(AppEvent::AgentStreamEnd {
                 agent: role,
                 cost: CostInfo {
@@ -384,7 +394,16 @@ async fn run_heartbeat_inner(
             );
 
             let _ = tx.send(AppEvent::AgentStreamStart { agent: role });
-            let result = standup_core::orchestrator::invoke::invoke_agent(
+
+            let (chunk_tx, mut chunk_rx) = mpsc::unbounded_channel::<String>();
+            let tx_fwd = tx.clone();
+            let forward_task = tokio::spawn(async move {
+                while let Some(text) = chunk_rx.recv().await {
+                    let _ = tx_fwd.send(AppEvent::AgentStreamChunk { agent: role, text });
+                }
+            });
+
+            let invoke_result = invoke::invoke_agent_streaming(
                 &runner,
                 &AgentInvocation {
                     role,
@@ -392,12 +411,13 @@ async fn run_heartbeat_inner(
                     working_dir: working_dir.clone(),
                     model_override: None,
                 },
+                chunk_tx,
             )
             .await
-            .context("revision agent call")?;
+            .context("revision agent call");
 
-            let _ =
-                tx.send(AppEvent::AgentStreamChunk { agent: role, text: result.output.clone() });
+            let _ = forward_task.await;
+            let result = invoke_result?;
             let _ = tx.send(AppEvent::AgentStreamEnd {
                 agent: role,
                 cost: CostInfo {
