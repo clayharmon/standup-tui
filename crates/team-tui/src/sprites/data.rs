@@ -2,202 +2,310 @@ use ratatui::style::Color;
 
 use super::{SpriteFrame, SpriteSheet};
 
-// Color aliases for compact sprite definitions
-const C: Option<Color> = Some(Color::Cyan);
-const M: Option<Color> = Some(Color::Magenta);
-const B: Option<Color> = Some(Color::Blue);
-const G: Option<Color> = Some(Color::Green);
-const Y: Option<Color> = Some(Color::Yellow);
-const R: Option<Color> = Some(Color::Red);
-const W: Option<Color> = Some(Color::White);
-const S: Option<Color> = Some(Color::Gray); // skin
-const N: Option<Color> = None;
+// ── Color palette ──
+// Using Indexed colors for richer Stardew-style palette
+const N: Option<Color> = None; // transparent
+const SK: Option<Color> = Some(Color::Indexed(180)); // skin (warm peach)
+const HR: Option<Color> = Some(Color::Indexed(94)); // brown hair
+const BK: Option<Color> = Some(Color::Indexed(236)); // black/dark
+const WH: Option<Color> = Some(Color::Indexed(255)); // white
+const GY: Option<Color> = Some(Color::Indexed(245)); // light gray
+const EY: Option<Color> = Some(Color::Indexed(234)); // eyes (dark)
 
-// ─── PM (Cyan): person with clipboard ───
+// PM colors (navy suit, red tie)
+const P1: Option<Color> = Some(Color::Indexed(24)); // navy blue
+const P2: Option<Color> = Some(Color::Indexed(160)); // red tie
+const P3: Option<Color> = Some(Color::Indexed(25)); // lighter navy
 
-static PM_F1_R0: &[Option<Color>] = &[N, N, C, C, N, N];
-static PM_F1_R1: &[Option<Color>] = &[N, C, S, S, C, N];
-static PM_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static PM_F1_R3: &[Option<Color>] = &[N, C, C, C, C, N];
-static PM_F1_R4: &[Option<Color>] = &[W, C, C, C, C, W];
-static PM_F1_R5: &[Option<Color>] = &[N, N, C, C, N, N];
+// UX colors (magenta beret, purple top)
+const U1: Option<Color> = Some(Color::Indexed(133)); // magenta/purple
+const U2: Option<Color> = Some(Color::Indexed(97)); // darker purple
+const U3: Option<Color> = Some(Color::Indexed(220)); // pencil yellow
 
-static PM_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static PM_F2_R1: &[Option<Color>] = &[N, N, C, C, N, N];
-static PM_F2_R2: &[Option<Color>] = &[N, C, S, S, C, N];
-static PM_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static PM_F2_R4: &[Option<Color>] = &[N, C, C, C, C, N];
-static PM_F2_R5: &[Option<Color>] = &[W, C, C, C, C, W];
+// Architect colors (blue hard hat, gray vest)
+const A1: Option<Color> = Some(Color::Indexed(33)); // bright blue hat
+const A2: Option<Color> = Some(Color::Indexed(26)); // darker blue
+const A3: Option<Color> = Some(Color::Indexed(248)); // vest gray
 
-pub static PM_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[PM_F1_R0, PM_F1_R1, PM_F1_R2, PM_F1_R3, PM_F1_R4, PM_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[PM_F2_R0, PM_F2_R1, PM_F2_R2, PM_F2_R3, PM_F2_R4, PM_F2_R5],
-            width: 6,
-            height: 6,
-        },
+// Senior Dev colors (green hoodie)
+const S1: Option<Color> = Some(Color::Indexed(34)); // green hoodie
+const S2: Option<Color> = Some(Color::Indexed(28)); // darker green
+const S3: Option<Color> = Some(Color::Indexed(240)); // laptop gray
+
+// Jr Dev 1 colors (yellow cap, blue shirt)
+const J1: Option<Color> = Some(Color::Indexed(220)); // yellow cap
+const J2: Option<Color> = Some(Color::Indexed(74)); // blue shirt
+const J3: Option<Color> = Some(Color::Indexed(130)); // coffee brown
+
+// Jr Dev 2 colors (red glasses, teal shirt)
+const K1: Option<Color> = Some(Color::Indexed(196)); // red glasses
+const K2: Option<Color> = Some(Color::Indexed(37)); // teal shirt
+const K3: Option<Color> = Some(Color::Indexed(253)); // notebook white
+
+// ══════════════════════════════════════════════
+// PM: Business person with tie and clipboard
+// 10x12 pixels
+// ══════════════════════════════════════════════
+
+static PM_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, HR, HR, HR, HR, N, N, N],       // hair top
+        &[N, N, HR, HR, HR, HR, HR, HR, N, N],     // hair sides
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],     // forehead
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],     // eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],     // nose/mouth
+        &[N, N, N, SK, SK, SK, SK, N, N, N],       // chin
+        &[N, N, P1, P1, P2, P2, P1, P1, N, N],     // collar + tie
+        &[N, P1, P1, P1, P2, P2, P1, P1, P1, N],   // chest + tie
+        &[WH, P1, P1, P1, P1, P1, P1, P1, P1, WH], // arms + clipboard
+        &[N, P1, P1, P3, P3, P3, P3, P1, P1, N],   // waist
+        &[N, N, P3, P3, N, N, P3, P3, N, N],       // legs
+        &[N, N, BK, BK, N, N, BK, BK, N, N],       // shoes
     ],
+    width: 10,
+    height: 12,
 };
 
-// ─── UX (Magenta): person with pencil ───
-
-static UX_F1_R0: &[Option<Color>] = &[N, N, M, M, N, N];
-static UX_F1_R1: &[Option<Color>] = &[N, M, S, S, M, N];
-static UX_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static UX_F1_R3: &[Option<Color>] = &[N, M, M, M, M, N];
-static UX_F1_R4: &[Option<Color>] = &[N, M, M, M, M, Y];
-static UX_F1_R5: &[Option<Color>] = &[N, N, M, M, N, N];
-
-static UX_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static UX_F2_R1: &[Option<Color>] = &[N, N, M, M, N, N];
-static UX_F2_R2: &[Option<Color>] = &[N, M, S, S, M, N];
-static UX_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static UX_F2_R4: &[Option<Color>] = &[N, M, M, M, M, N];
-static UX_F2_R5: &[Option<Color>] = &[N, M, M, M, M, Y];
-
-pub static UX_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[UX_F1_R0, UX_F1_R1, UX_F1_R2, UX_F1_R3, UX_F1_R4, UX_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[UX_F2_R0, UX_F2_R1, UX_F2_R2, UX_F2_R3, UX_F2_R4, UX_F2_R5],
-            width: 6,
-            height: 6,
-        },
+static PM_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N], // (bounce offset)
+        &[N, N, N, HR, HR, HR, HR, N, N, N],
+        &[N, N, HR, HR, HR, HR, HR, HR, N, N],
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, P1, P1, P2, P2, P1, P1, N, N],
+        &[N, P1, P1, P1, P2, P2, P1, P1, P1, N],
+        &[WH, P1, P1, P1, P1, P1, P1, P1, P1, WH],
+        &[N, P1, P1, P3, P3, P3, P3, P1, P1, N],
+        &[N, N, P3, P3, N, N, P3, P3, N, N],
     ],
+    width: 10,
+    height: 12,
 };
 
-// ─── Architect (Blue): person with blueprint ───
+pub static PM_IDLE: SpriteSheet = SpriteSheet { frames: &[PM_F1, PM_F2] };
 
-static AR_F1_R0: &[Option<Color>] = &[N, N, B, B, N, N];
-static AR_F1_R1: &[Option<Color>] = &[N, B, S, S, B, N];
-static AR_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static AR_F1_R3: &[Option<Color>] = &[N, B, B, B, B, N];
-static AR_F1_R4: &[Option<Color>] = &[W, B, B, B, B, N];
-static AR_F1_R5: &[Option<Color>] = &[N, N, B, B, N, N];
+// ══════════════════════════════════════════════
+// UX: Artist with beret and pencil
+// ══════════════════════════════════════════════
 
-static AR_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static AR_F2_R1: &[Option<Color>] = &[N, N, B, B, N, N];
-static AR_F2_R2: &[Option<Color>] = &[N, B, S, S, B, N];
-static AR_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static AR_F2_R4: &[Option<Color>] = &[N, B, B, B, B, N];
-static AR_F2_R5: &[Option<Color>] = &[W, B, B, B, B, N];
-
-pub static ARCHITECT_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[AR_F1_R0, AR_F1_R1, AR_F1_R2, AR_F1_R3, AR_F1_R4, AR_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[AR_F2_R0, AR_F2_R1, AR_F2_R2, AR_F2_R3, AR_F2_R4, AR_F2_R5],
-            width: 6,
-            height: 6,
-        },
+static UX_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, U1, U1, U1, U1, U1, N, N, N],     // beret top
+        &[N, U1, U1, U1, U1, U1, U1, U1, N, N],   // beret
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],    // forehead + hair
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],    // eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],    // face
+        &[N, N, N, SK, SK, SK, SK, N, N, N],      // chin
+        &[N, N, U2, U2, U2, U2, U2, U2, N, N],    // collar
+        &[N, U2, U2, U2, U2, U2, U2, U2, U2, N],  // torso
+        &[N, U2, U2, U2, U2, U2, U2, U2, U2, U3], // arms + pencil
+        &[N, N, U2, U2, U2, U2, U2, U2, N, U3],   // waist + pencil
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // legs
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // shoes
     ],
+    width: 10,
+    height: 12,
 };
 
-// ─── Senior Dev (Green): person with laptop ───
-
-static SD_F1_R0: &[Option<Color>] = &[N, N, G, G, N, N];
-static SD_F1_R1: &[Option<Color>] = &[N, G, S, S, G, N];
-static SD_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static SD_F1_R3: &[Option<Color>] = &[N, G, G, G, G, N];
-static SD_F1_R4: &[Option<Color>] = &[N, G, G, G, G, N];
-static SD_F1_R5: &[Option<Color>] = &[N, N, G, G, N, N];
-
-static SD_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static SD_F2_R1: &[Option<Color>] = &[N, N, G, G, N, N];
-static SD_F2_R2: &[Option<Color>] = &[N, G, S, S, G, N];
-static SD_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static SD_F2_R4: &[Option<Color>] = &[N, G, G, G, G, N];
-static SD_F2_R5: &[Option<Color>] = &[N, G, G, G, G, N];
-
-pub static SENIOR_DEV_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[SD_F1_R0, SD_F1_R1, SD_F1_R2, SD_F1_R3, SD_F1_R4, SD_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[SD_F2_R0, SD_F2_R1, SD_F2_R2, SD_F2_R3, SD_F2_R4, SD_F2_R5],
-            width: 6,
-            height: 6,
-        },
+static UX_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N],
+        &[N, N, U1, U1, U1, U1, U1, N, N, N],
+        &[N, U1, U1, U1, U1, U1, U1, U1, N, N],
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, U2, U2, U2, U2, U2, U2, N, N],
+        &[N, U2, U2, U2, U2, U2, U2, U2, U2, N],
+        &[N, U2, U2, U2, U2, U2, U2, U2, U2, U3],
+        &[N, N, U2, U2, U2, U2, U2, U2, N, U3],
+        &[N, N, BK, BK, N, N, BK, BK, N, N],
     ],
+    width: 10,
+    height: 12,
 };
 
-// ─── Junior Dev 1 (Yellow): person with coffee ───
+pub static UX_IDLE: SpriteSheet = SpriteSheet { frames: &[UX_F1, UX_F2] };
 
-static J1_F1_R0: &[Option<Color>] = &[N, N, Y, Y, N, N];
-static J1_F1_R1: &[Option<Color>] = &[N, Y, S, S, Y, N];
-static J1_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static J1_F1_R3: &[Option<Color>] = &[N, Y, Y, Y, Y, N];
-static J1_F1_R4: &[Option<Color>] = &[N, Y, Y, Y, Y, N];
-static J1_F1_R5: &[Option<Color>] = &[N, N, Y, Y, N, W];
+// ══════════════════════════════════════════════
+// Architect: Engineer with hard hat and blueprint
+// ══════════════════════════════════════════════
 
-static J1_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static J1_F2_R1: &[Option<Color>] = &[N, N, Y, Y, N, N];
-static J1_F2_R2: &[Option<Color>] = &[N, Y, S, S, Y, N];
-static J1_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static J1_F2_R4: &[Option<Color>] = &[N, Y, Y, Y, Y, N];
-static J1_F2_R5: &[Option<Color>] = &[N, Y, Y, Y, Y, W];
-
-pub static JUNIOR_DEV_1_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[J1_F1_R0, J1_F1_R1, J1_F1_R2, J1_F1_R3, J1_F1_R4, J1_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[J1_F2_R0, J1_F2_R1, J1_F2_R2, J1_F2_R3, J1_F2_R4, J1_F2_R5],
-            width: 6,
-            height: 6,
-        },
+static AR_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, A1, A1, A1, A1, A1, A1, N, N],    // hard hat top
+        &[N, A1, A1, A2, A2, A2, A2, A1, A1, N],  // hard hat brim
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],    // forehead
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],    // eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],    // face
+        &[N, N, N, SK, SK, SK, SK, N, N, N],      // chin/beard
+        &[N, N, A3, A3, A3, A3, A3, A3, N, N],    // vest collar
+        &[N, A3, A3, A3, A3, A3, A3, A3, A3, N],  // vest
+        &[WH, A3, A3, P1, P1, P1, P1, A3, A3, N], // arms + blueprint
+        &[WH, N, A3, A3, A3, A3, A3, A3, N, N],   // blueprint roll
+        &[N, N, P1, P1, N, N, P1, P1, N, N],      // legs
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // boots
     ],
+    width: 10,
+    height: 12,
 };
 
-// ─── Junior Dev 2 (Red): person with notebook ───
-
-static J2_F1_R0: &[Option<Color>] = &[N, N, R, R, N, N];
-static J2_F1_R1: &[Option<Color>] = &[N, R, S, S, R, N];
-static J2_F1_R2: &[Option<Color>] = &[N, N, S, S, N, N];
-static J2_F1_R3: &[Option<Color>] = &[N, R, R, R, R, N];
-static J2_F1_R4: &[Option<Color>] = &[N, R, R, R, R, N];
-static J2_F1_R5: &[Option<Color>] = &[W, N, R, R, N, N];
-
-static J2_F2_R0: &[Option<Color>] = &[N, N, N, N, N, N];
-static J2_F2_R1: &[Option<Color>] = &[N, N, R, R, N, N];
-static J2_F2_R2: &[Option<Color>] = &[N, R, S, S, R, N];
-static J2_F2_R3: &[Option<Color>] = &[N, N, S, S, N, N];
-static J2_F2_R4: &[Option<Color>] = &[N, R, R, R, R, N];
-static J2_F2_R5: &[Option<Color>] = &[W, R, R, R, R, N];
-
-pub static JUNIOR_DEV_2_IDLE: SpriteSheet = SpriteSheet {
-    frames: &[
-        SpriteFrame {
-            pixels: &[J2_F1_R0, J2_F1_R1, J2_F1_R2, J2_F1_R3, J2_F1_R4, J2_F1_R5],
-            width: 6,
-            height: 6,
-        },
-        SpriteFrame {
-            pixels: &[J2_F2_R0, J2_F2_R1, J2_F2_R2, J2_F2_R3, J2_F2_R4, J2_F2_R5],
-            width: 6,
-            height: 6,
-        },
+static AR_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N],
+        &[N, N, A1, A1, A1, A1, A1, A1, N, N],
+        &[N, A1, A1, A2, A2, A2, A2, A1, A1, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, A3, A3, A3, A3, A3, A3, N, N],
+        &[N, A3, A3, A3, A3, A3, A3, A3, A3, N],
+        &[WH, A3, A3, P1, P1, P1, P1, A3, A3, N],
+        &[WH, N, A3, A3, A3, A3, A3, A3, N, N],
+        &[N, N, P1, P1, N, N, P1, P1, N, N],
     ],
+    width: 10,
+    height: 12,
 };
+
+pub static ARCHITECT_IDLE: SpriteSheet = SpriteSheet { frames: &[AR_F1, AR_F2] };
+
+// ══════════════════════════════════════════════
+// Senior Dev: Hacker with hoodie and laptop
+// ══════════════════════════════════════════════
+
+static SD_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, S2, S2, S2, S2, S2, S2, N, N],   // hood top
+        &[N, S2, S1, S1, S1, S1, S1, S1, S2, N], // hood sides
+        &[N, S2, S1, SK, SK, SK, SK, S1, S2, N], // hooded face
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],   // eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],   // face
+        &[N, N, N, SK, SK, SK, SK, N, N, N],     // chin
+        &[N, N, S1, S1, S1, S1, S1, S1, N, N],   // hoodie
+        &[N, S1, S1, S1, S1, S1, S1, S1, S1, N], // chest
+        &[N, S1, SK, S3, S3, S3, S3, SK, S1, N], // hands + laptop
+        &[N, N, S1, S3, S3, S3, S3, S1, N, N],   // laptop screen
+        &[N, N, S2, S2, N, N, S2, S2, N, N],     // legs
+        &[N, N, BK, BK, N, N, BK, BK, N, N],     // shoes
+    ],
+    width: 10,
+    height: 12,
+};
+
+static SD_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N],
+        &[N, N, S2, S2, S2, S2, S2, S2, N, N],
+        &[N, S2, S1, S1, S1, S1, S1, S1, S2, N],
+        &[N, S2, S1, SK, SK, SK, SK, S1, S2, N],
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, S1, S1, S1, S1, S1, S1, N, N],
+        &[N, S1, S1, S1, S1, S1, S1, S1, S1, N],
+        &[N, S1, SK, S3, S3, S3, S3, SK, S1, N],
+        &[N, N, S1, S3, S3, S3, S3, S1, N, N],
+        &[N, N, S2, S2, N, N, S2, S2, N, N],
+    ],
+    width: 10,
+    height: 12,
+};
+
+pub static SENIOR_DEV_IDLE: SpriteSheet = SpriteSheet { frames: &[SD_F1, SD_F2] };
+
+// ══════════════════════════════════════════════
+// Junior Dev 1: Student with cap and coffee
+// ══════════════════════════════════════════════
+
+static J1_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, J1, J1, J1, J1, N, N, N],      // cap top
+        &[N, J1, J1, J1, J1, J1, J1, J1, J1, N],  // cap brim
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],    // forehead
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],    // eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],    // face (smile)
+        &[N, N, N, SK, SK, SK, SK, N, N, N],      // chin
+        &[N, N, J2, J2, J2, J2, J2, J2, N, N],    // shirt collar
+        &[N, J2, J2, J2, J2, J2, J2, J2, J2, N],  // shirt
+        &[N, J2, J2, J2, J2, J2, J2, J2, J2, J3], // arms + coffee
+        &[N, N, J2, J2, J2, J2, J2, J2, N, J3],   // waist + mug
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // legs (jeans)
+        &[N, N, GY, GY, N, N, GY, GY, N, N],      // sneakers
+    ],
+    width: 10,
+    height: 12,
+};
+
+static J1_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N],
+        &[N, N, N, J1, J1, J1, J1, N, N, N],
+        &[N, J1, J1, J1, J1, J1, J1, J1, J1, N],
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],
+        &[N, N, SK, EY, SK, SK, EY, SK, N, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, J2, J2, J2, J2, J2, J2, N, N],
+        &[N, J2, J2, J2, J2, J2, J2, J2, J2, N],
+        &[N, J2, J2, J2, J2, J2, J2, J2, J2, J3],
+        &[N, N, J2, J2, J2, J2, J2, J2, N, J3],
+        &[N, N, BK, BK, N, N, BK, BK, N, N],
+    ],
+    width: 10,
+    height: 12,
+};
+
+pub static JUNIOR_DEV_1_IDLE: SpriteSheet = SpriteSheet { frames: &[J1_F1, J1_F2] };
+
+// ══════════════════════════════════════════════
+// Junior Dev 2: Curious kid with big glasses and notebook
+// ══════════════════════════════════════════════
+
+static J2_F1: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, HR, HR, HR, HR, N, N, N],      // hair top
+        &[N, N, HR, HR, HR, HR, HR, HR, N, N],    // hair
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],    // forehead
+        &[N, K1, SK, EY, SK, SK, EY, SK, K1, N],  // glasses + eyes
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],    // face
+        &[N, N, N, SK, SK, SK, SK, N, N, N],      // chin
+        &[N, N, K2, K2, K2, K2, K2, K2, N, N],    // shirt collar
+        &[N, K2, K2, K2, K2, K2, K2, K2, K2, N],  // shirt
+        &[K3, K2, K2, K2, K2, K2, K2, K2, K2, N], // notebook + arm
+        &[K3, N, K2, K2, K2, K2, K2, K2, N, N],   // notebook
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // legs
+        &[N, N, BK, BK, N, N, BK, BK, N, N],      // shoes
+    ],
+    width: 10,
+    height: 12,
+};
+
+static J2_F2: SpriteFrame = SpriteFrame {
+    pixels: &[
+        &[N, N, N, N, N, N, N, N, N, N],
+        &[N, N, N, HR, HR, HR, HR, N, N, N],
+        &[N, N, HR, HR, HR, HR, HR, HR, N, N],
+        &[N, N, HR, SK, SK, SK, SK, HR, N, N],
+        &[N, K1, SK, EY, SK, SK, EY, SK, K1, N],
+        &[N, N, SK, SK, SK, SK, SK, SK, N, N],
+        &[N, N, N, SK, SK, SK, SK, N, N, N],
+        &[N, N, K2, K2, K2, K2, K2, K2, N, N],
+        &[N, K2, K2, K2, K2, K2, K2, K2, K2, N],
+        &[K3, K2, K2, K2, K2, K2, K2, K2, K2, N],
+        &[K3, N, K2, K2, K2, K2, K2, K2, N, N],
+        &[N, N, BK, BK, N, N, BK, BK, N, N],
+    ],
+    width: 10,
+    height: 12,
+};
+
+pub static JUNIOR_DEV_2_IDLE: SpriteSheet = SpriteSheet { frames: &[J2_F1, J2_F2] };
 
 /// Get the idle sprite sheet for a given agent role.
 pub fn idle_sheet(role: team_core::agents::AgentRole) -> &'static SpriteSheet {
@@ -226,26 +334,26 @@ mod tests {
     }
 
     #[test]
-    fn all_sprites_are_6x6() {
+    fn all_sprites_are_10x12() {
         for role in AgentRole::ALL {
             let sheet = idle_sheet(role);
             for (i, frame) in sheet.frames.iter().enumerate() {
-                assert_eq!(frame.width, 6, "frame {i} of {role} should be 6 wide");
-                assert_eq!(frame.height, 6, "frame {i} of {role} should be 6 tall");
-                assert_eq!(frame.pixels.len(), 6, "frame {i} of {role} should have 6 pixel rows");
+                assert_eq!(frame.width, 10, "frame {i} of {role} should be 10 wide");
+                assert_eq!(frame.height, 12, "frame {i} of {role} should be 12 tall");
+                assert_eq!(frame.pixels.len(), 12, "frame {i} of {role} should have 12 pixel rows");
                 for (r, row) in frame.pixels.iter().enumerate() {
-                    assert_eq!(row.len(), 6, "frame {i} row {r} of {role} should have 6 pixels");
+                    assert_eq!(row.len(), 10, "frame {i} row {r} of {role} should have 10 pixels");
                 }
             }
         }
     }
 
     #[test]
-    fn sprites_render_to_3_terminal_rows() {
+    fn sprites_render_to_6_terminal_rows() {
         for role in AgentRole::ALL {
             let sheet = idle_sheet(role);
             let rendered = super::super::render_halfblock(sheet.frame_at(0));
-            assert_eq!(rendered.len(), 3, "6 pixel rows -> 3 terminal rows for {role}");
+            assert_eq!(rendered.len(), 6, "12 pixel rows -> 6 terminal rows for {role}");
         }
     }
 }

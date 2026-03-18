@@ -17,7 +17,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // Main vertical layout: top bar | content | input bar | status bar
     let chunks = Layout::vertical([
-        Constraint::Length(5), // agent avatars
+        Constraint::Length(9), // agent avatars (12px tall sprites = 6 rows + border + title)
         Constraint::Min(8),    // main content
         Constraint::Length(3), // input bar
         Constraint::Length(1), // status bar
