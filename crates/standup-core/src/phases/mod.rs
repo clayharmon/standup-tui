@@ -3,7 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// The four planning phases, in order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Discovery,
@@ -26,13 +26,25 @@ impl Phase {
     }
 
     /// Whether transitioning from `self` to `target` is valid.
+    ///
+    /// Forward skips are allowed (e.g. `Discovery` → `UserStories`) except
+    /// that nothing may skip directly to `ImplPlan` — only
+    /// `UserStories` → `ImplPlan` is permitted.
     pub const fn can_transition_to(self, target: Self) -> bool {
         matches!(
             (self, target),
-            (Self::Discovery, Self::Rfc)
+            (Self::Discovery, Self::Rfc | Self::UserStories)
                 | (Self::Rfc, Self::UserStories)
                 | (Self::UserStories, Self::ImplPlan)
         )
+    }
+
+    /// Whether this phase is valid as a session starting phase.
+    ///
+    /// `ImplPlan` can never be a starting phase — it always requires
+    /// user stories to have been produced first.
+    pub const fn is_valid_starting_phase(self) -> bool {
+        !matches!(self, Self::ImplPlan)
     }
 
     /// Artifact types required before entering this phase.
@@ -116,16 +128,71 @@ mod tests {
     }
 
     #[test]
-    fn cannot_skip_phases() {
-        assert!(!Phase::Discovery.can_transition_to(Phase::UserStories));
+    fn can_skip_to_rfc_and_user_stories() {
+        assert!(Phase::Discovery.can_transition_to(Phase::Rfc));
+        assert!(Phase::Discovery.can_transition_to(Phase::UserStories));
+        assert!(Phase::Rfc.can_transition_to(Phase::UserStories));
+    }
+
+    #[test]
+    fn cannot_skip_to_impl_plan() {
         assert!(!Phase::Discovery.can_transition_to(Phase::ImplPlan));
         assert!(!Phase::Rfc.can_transition_to(Phase::ImplPlan));
+    }
+
+    #[test]
+    fn is_valid_starting_phase() {
+        assert!(Phase::Discovery.is_valid_starting_phase());
+        assert!(Phase::Rfc.is_valid_starting_phase());
+        assert!(Phase::UserStories.is_valid_starting_phase());
+        assert!(!Phase::ImplPlan.is_valid_starting_phase());
     }
 
     #[test]
     fn cannot_go_backwards() {
         assert!(!Phase::Rfc.can_transition_to(Phase::Discovery));
         assert!(!Phase::ImplPlan.can_transition_to(Phase::Discovery));
+        assert!(!Phase::UserStories.can_transition_to(Phase::Discovery));
+        assert!(!Phase::UserStories.can_transition_to(Phase::Rfc));
+        assert!(!Phase::ImplPlan.can_transition_to(Phase::Rfc));
+        assert!(!Phase::ImplPlan.can_transition_to(Phase::UserStories));
+    }
+
+    #[test]
+    fn cannot_transition_to_self() {
+        for phase in Phase::ALL {
+            assert!(!phase.can_transition_to(phase), "{phase} should not transition to itself");
+        }
+    }
+
+    #[test]
+    fn only_user_stories_can_reach_impl_plan() {
+        // Exhaustively verify only UserStories → ImplPlan is valid
+        for phase in Phase::ALL {
+            if phase == Phase::UserStories {
+                assert!(phase.can_transition_to(Phase::ImplPlan));
+            } else {
+                assert!(
+                    !phase.can_transition_to(Phase::ImplPlan),
+                    "{phase} should not reach ImplPlan"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn phase_ordering_matches_workflow() {
+        assert!(Phase::Discovery < Phase::Rfc);
+        assert!(Phase::Rfc < Phase::UserStories);
+        assert!(Phase::UserStories < Phase::ImplPlan);
+    }
+
+    #[test]
+    fn output_artifact_matches_phase() {
+        assert_eq!(Phase::Discovery.output_artifact(), "prd");
+        assert_eq!(Phase::Rfc.output_artifact(), "rfc");
+        assert_eq!(Phase::UserStories.output_artifact(), "user_story");
+        assert_eq!(Phase::ImplPlan.output_artifact(), "impl_plan");
     }
 
     #[test]
