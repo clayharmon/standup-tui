@@ -94,6 +94,10 @@ async fn run_heartbeat_inner(
         (u32::try_from(count).unwrap_or(0), u32::try_from(speakers).unwrap_or(0))
     };
 
+    let can_set_starting_phase = session_phase == standup_core::phases::Phase::Discovery
+        && artifact_summary.is_empty()
+        && discussion_count == 0;
+
     let steering_prompt = steering::build_steering_prompt(
         &session_goal,
         &work_item_summary,
@@ -101,6 +105,7 @@ async fn run_heartbeat_inner(
         &recent,
         user_interjection,
         discussion_count,
+        can_set_starting_phase,
     )?;
 
     // 3. Invoke PM
@@ -245,14 +250,16 @@ async fn run_heartbeat_inner(
                     );
                 }
                 expected.to_string()
-            } else if artifact_type != "prd" {
-                tracing::warn!(
-                    requested = artifact_type,
-                    "auto-correcting to prd (no work_item_id)"
-                );
-                "prd".to_string()
             } else {
-                artifact_type
+                let expected = session_phase.output_artifact();
+                if artifact_type != expected {
+                    tracing::warn!(
+                        requested = artifact_type,
+                        expected,
+                        "auto-correcting to {expected} (no work_item_id)"
+                    );
+                }
+                expected.to_string()
             };
 
             // Finish PM stream
@@ -489,14 +496,23 @@ async fn run_heartbeat_inner(
                 approve_latest_artifact_for_work_item(&conn, session_id, wi_id)?;
                 standup_core::work_items::complete_work_item(&conn, wi_id)?;
             } else {
-                // Approve the PRD (session-level) and advance to RFC phase
-                let prd = standup_db::artifacts::get_latest_by_type(&conn, session_id, "prd")?;
-                if prd.is_none() {
-                    tracing::warn!("PM tried to approve PRD but none exists, ignoring");
+                // Approve the session-level artifact and advance to the next phase
+                let current_artifact_type = session_phase.output_artifact();
+                let artifact = standup_db::artifacts::get_latest_by_type(
+                    &conn,
+                    session_id,
+                    current_artifact_type,
+                )?;
+                if artifact.is_none() {
+                    tracing::warn!(
+                        "PM tried to approve {current_artifact_type} but none exists, ignoring"
+                    );
                     let _ = tx.send(AppEvent::AgentStreamChunk {
                         agent: AgentRole::Pm,
-                        text: "Cannot approve — no PRD has been drafted yet. Let's draft it first."
-                            .to_string(),
+                        text: format!(
+                            "Cannot approve — no {} has been drafted yet. Let's draft it first.",
+                            current_artifact_type.to_uppercase()
+                        ),
                     });
                     let _ = tx.send(AppEvent::AgentStreamEnd {
                         agent: AgentRole::Pm,
@@ -504,8 +520,10 @@ async fn run_heartbeat_inner(
                     });
                     return Ok(());
                 }
-                standup_db::artifacts::update_status(&conn, prd.unwrap().id, "approved")?;
-                standup_db::sessions::update_phase(&conn, session_id, "rfc")?;
+                standup_db::artifacts::update_status(&conn, artifact.unwrap().id, "approved")?;
+                if let Some(next) = session_phase.next() {
+                    standup_db::sessions::update_phase(&conn, session_id, next.db_key())?;
+                }
             }
 
             let commentary = pm_commentary.unwrap_or_else(|| "Approved.".into());
@@ -568,6 +586,67 @@ async fn run_heartbeat_inner(
             }
 
             let _ = tx.send(AppEvent::WorkItemsCreated { count });
+        }
+
+        PmAction::SetStartingPhase { phase, reasoning } => {
+            if !can_set_starting_phase {
+                tracing::warn!("PM tried to set starting phase but preconditions not met");
+                let _ = tx.send(AppEvent::AgentStreamChunk {
+                    agent: AgentRole::Pm,
+                    text: "Cannot change starting phase after discussion has started.".to_string(),
+                });
+                let _ = tx.send(AppEvent::AgentStreamEnd {
+                    agent: AgentRole::Pm,
+                    cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                });
+                return Ok(());
+            }
+
+            let target = standup_core::phases::Phase::from_db_key(&phase)
+                .ok_or_else(|| anyhow::anyhow!("unknown phase: {phase}"))?;
+
+            if !target.is_valid_starting_phase() {
+                tracing::warn!("PM tried to skip to impl_plan, rejecting");
+                let _ = tx.send(AppEvent::AgentStreamChunk {
+                    agent: AgentRole::Pm,
+                    text: "Cannot skip directly to Implementation Plan.".to_string(),
+                });
+                let _ = tx.send(AppEvent::AgentStreamEnd {
+                    agent: AgentRole::Pm,
+                    cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                });
+                return Ok(());
+            }
+
+            // Discovery is the default — nothing to skip
+            if target == standup_core::phases::Phase::Discovery {
+                let _ =
+                    tx.send(AppEvent::AgentStreamChunk { agent: AgentRole::Pm, text: reasoning });
+                let _ = tx.send(AppEvent::AgentStreamEnd {
+                    agent: AgentRole::Pm,
+                    cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+                });
+                return Ok(());
+            }
+
+            // Execute the phase skip
+            {
+                let conn = db.lock().await;
+                standup_core::session::set_starting_phase(&conn, session_id, target)?;
+            }
+
+            let _ = tx.send(AppEvent::PhaseTransition {
+                from: standup_core::phases::Phase::Discovery,
+                to: target,
+            });
+            let _ = tx.send(AppEvent::AgentStreamChunk {
+                agent: AgentRole::Pm,
+                text: format!("Skipping to {} phase: {reasoning}", target.display_name()),
+            });
+            let _ = tx.send(AppEvent::AgentStreamEnd {
+                agent: AgentRole::Pm,
+                cost: CostInfo::estimate(AgentRole::Pm.model(), 0, 0),
+            });
         }
 
         PmAction::AskUser { question } => {
