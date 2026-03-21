@@ -114,3 +114,83 @@ impl ClaudeClient for RealClaudeClient {
         Ok(Box::pin(stream))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use futures::StreamExt;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{header, method, path},
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn stream_message_success() {
+        let server = MockServer::start().await;
+
+        let sse_body = "\
+event: message_start\n\
+data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-20250514\",\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\
+\n\
+event: content_block_delta\n\
+data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\
+\n\
+event: message_stop\n\
+data: {\"type\":\"message_stop\"}\n\
+\n";
+
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .and(header("x-api-key", "test-key"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(sse_body)
+                    .insert_header("content-type", "text/event-stream"),
+            )
+            .mount(&server)
+            .await;
+
+        let client = RealClaudeClient::with_base_url("test-key".into(), server.uri());
+        let mut stream = client
+            .stream_message("claude-sonnet-4-20250514", "You are helpful", &[], 100)
+            .await
+            .unwrap();
+
+        let mut events = Vec::new();
+        while let Some(event) = stream.next().await {
+            events.push(event.unwrap());
+        }
+
+        assert!(!events.is_empty(), "Should receive at least one event");
+        // First event should be MessageStart
+        assert!(
+            matches!(events[0], StreamEvent::MessageStart { .. }),
+            "First event should be MessageStart"
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_message_api_error() {
+        let server = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
+            .respond_with(ResponseTemplate::new(401).set_body_string("Unauthorized"))
+            .mount(&server)
+            .await;
+
+        let client = RealClaudeClient::with_base_url("bad-key".into(), server.uri());
+        let result = client.stream_message("claude-sonnet-4-20250514", "system", &[], 100).await;
+
+        let err = result.err().expect("Should be an error");
+        assert!(err.to_string().contains("401"), "Error should mention status code");
+    }
+
+    #[test]
+    fn new_creates_client() {
+        let client = RealClaudeClient::new("test-key".into());
+        assert_eq!(client.api_key, "test-key");
+        assert_eq!(client.base_url, "https://api.anthropic.com");
+    }
+}
