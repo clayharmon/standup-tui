@@ -18,9 +18,9 @@ clippy:
 test:
     cargo nextest run --all-features
 
-# Run tests with coverage (85% threshold)
+# Run tests with coverage (82% threshold)
 coverage:
-    cargo llvm-cov nextest --lcov --output-path lcov.info --fail-under-lines 75
+    cargo llvm-cov nextest --lcov --output-path lcov.info --fail-under-lines 82
 
 # Dependency audit (licenses, advisories, sources)
 deny:

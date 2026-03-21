@@ -148,8 +148,8 @@ In-memory DB for tests: `standup_db::open_in_memory()`.
 - **Property tests**: proptest for serialization roundtrips, state machines, SSE parser robustness.
 - **TUI tests**: `ratatui::backend::TestBackend` for widget rendering assertions.
 - **Test runner**: cargo-nextest.
-- **Coverage**: cargo-llvm-cov, 85% line coverage minimum.
-- **Current count**: 326 tests.
+- **Coverage**: cargo-llvm-cov, 82% line coverage minimum.
+- **Current count**: 492 tests.
 
 ## CI pipeline
 
@@ -157,7 +157,7 @@ Run locally with `just ci` (or `just check` for quick subset without coverage/de
 - `fmt` - nightly rustfmt check
 - `clippy` - lint with -D warnings
 - `test` - cargo-nextest
-- `coverage` - cargo-llvm-cov with 85% threshold
+- `coverage` - cargo-llvm-cov with 82% threshold
 - `deny` - cargo-deny for license/advisory/source audits
 
 ## Commit convention
