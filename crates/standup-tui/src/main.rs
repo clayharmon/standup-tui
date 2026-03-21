@@ -828,4 +828,200 @@ mod tests {
         let text = "First line\nSecond line with more detail";
         assert_eq!(truncate_goal(text), "First line");
     }
+
+    // -- handle_nav_mode tests --
+
+    #[test]
+    fn nav_mode_i_enters_input() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.input_mode = false;
+        handle_nav_mode(&mut app, KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+        assert!(app.input_mode);
+    }
+
+    #[test]
+    fn nav_mode_enter_enters_input() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.input_mode = false;
+        handle_nav_mode(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(app.input_mode);
+    }
+
+    #[test]
+    fn nav_mode_slash_enters_input_with_slash() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.input_mode = false;
+        handle_nav_mode(&mut app, KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        assert!(app.input_mode);
+        assert_eq!(app.input, "/");
+        assert_eq!(app.cursor_pos, 1);
+    }
+
+    #[test]
+    fn nav_mode_tab_switches_focus() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.input_mode = false;
+        assert_eq!(app.focus, crate::app::FocusPanel::Chat);
+        handle_nav_mode(&mut app, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.focus, crate::app::FocusPanel::Artifacts);
+        handle_nav_mode(&mut app, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.focus, crate::app::FocusPanel::Chat);
+    }
+
+    // -- handle_app_event: additional coverage --
+
+    #[test]
+    fn agent_stream_end_zero_cost_message() {
+        let mut app = test_app();
+        app.start_streaming(AgentRole::Pm);
+        app.append_stream_chunk("response");
+
+        handle_app_event(
+            &mut app,
+            AppEvent::AgentStreamEnd {
+                agent: AgentRole::Pm,
+                cost: CostInfo {
+                    model: "test".into(),
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    cost_usd: 0.0,
+                },
+            },
+        );
+        // Zero-cost should use the simpler message format
+        let msg = app.status_message.as_deref().unwrap();
+        assert!(msg.contains("responded"));
+        assert!(!msg.contains('$'));
+    }
+
+    #[test]
+    fn agent_stream_end_with_cost_shows_amount() {
+        let mut app = test_app();
+        app.start_streaming(AgentRole::Architect);
+        app.append_stream_chunk("text");
+
+        handle_app_event(
+            &mut app,
+            AppEvent::AgentStreamEnd {
+                agent: AgentRole::Architect,
+                cost: CostInfo {
+                    model: "test".into(),
+                    input_tokens: 0,
+                    output_tokens: 50,
+                    cost_usd: 0.005,
+                },
+            },
+        );
+        let msg = app.status_message.as_deref().unwrap();
+        assert!(msg.contains("$0.005"));
+    }
+
+    // -- toggle_autopilot tests --
+
+    #[tokio::test]
+    async fn toggle_autopilot_enable_without_session() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+        app.autopilot = false;
+
+        toggle_autopilot(&mut app, &db, &tx, None);
+        assert!(!app.autopilot, "Should not enable without session");
+        assert!(app.status_message.as_deref().unwrap().contains("No active session"));
+    }
+
+    #[tokio::test]
+    async fn toggle_autopilot_disable() {
+        let db = backend::open_db_in_memory().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel::<AppEvent>();
+        let mut app = test_app();
+        app.autopilot = true;
+
+        toggle_autopilot(&mut app, &db, &tx, None);
+        assert!(!app.autopilot);
+        assert!(app.status_message.as_deref().unwrap().contains("disabled"));
+    }
+
+    // -- open_session_picker tests --
+
+    #[tokio::test]
+    async fn open_session_picker_empty() {
+        let db = backend::open_db_in_memory().unwrap();
+        let mut app = test_app();
+
+        open_session_picker(&mut app, &db).await;
+        assert!(app.show_session_picker);
+        assert!(app.session_list.is_empty());
+    }
+
+    // -- handle_session_picker tests --
+
+    #[tokio::test]
+    async fn session_picker_esc_closes() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let db = backend::open_db_in_memory().unwrap();
+        let mut app = test_app();
+        app.show_session_picker = true;
+
+        handle_session_picker(&mut app, &db, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).await;
+        assert!(!app.show_session_picker);
+    }
+
+    #[tokio::test]
+    async fn session_picker_navigation() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let db = backend::open_db_in_memory().unwrap();
+        let mut app = test_app();
+        app.show_session_picker = true;
+        app.session_list = vec![
+            crate::app::SessionEntry {
+                id: "s1".into(),
+                goal: "Goal 1".into(),
+                phase: "Discovery".into(),
+                updated_at: "2026-01-01".into(),
+            },
+            crate::app::SessionEntry {
+                id: "s2".into(),
+                goal: "Goal 2".into(),
+                phase: "RFC".into(),
+                updated_at: "2026-01-02".into(),
+            },
+        ];
+        app.session_picker_selected = 0;
+
+        // Move down
+        handle_session_picker(&mut app, &db, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.session_picker_selected, 1);
+
+        // Move down again — should stay at end
+        handle_session_picker(&mut app, &db, KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.session_picker_selected, 1);
+
+        // Move up
+        handle_session_picker(&mut app, &db, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).await;
+        assert_eq!(app.session_picker_selected, 0);
+
+        // Move up again — should stay at 0
+        handle_session_picker(&mut app, &db, KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.session_picker_selected, 0);
+    }
+
+    // -- Wildcard arm test --
+
+    #[test]
+    fn unhandled_event_ignored() {
+        let mut app = test_app();
+        let req = handle_app_event(
+            &mut app,
+            AppEvent::RoutingDecision { speakers: vec![], pm_commentary: None },
+        );
+        assert!(req.is_none());
+    }
 }
