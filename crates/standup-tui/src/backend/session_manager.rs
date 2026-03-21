@@ -114,11 +114,28 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
     let phase: standup_core::phases::Phase =
         session.phase.parse().unwrap_or(standup_core::phases::Phase::Discovery);
 
+    // Infer starting phase from artifact existence: if early artifacts are missing
+    // and the session is past those phases, they were skipped.
+    let starting_phase = if phase > standup_core::phases::Phase::Discovery
+        && artifacts[crate::app::ArtifactTab::Prd.index()].is_empty()
+    {
+        if phase > standup_core::phases::Phase::Rfc
+            && artifacts[crate::app::ArtifactTab::Rfc.index()].is_empty()
+        {
+            standup_core::phases::Phase::UserStories
+        } else {
+            standup_core::phases::Phase::Rfc
+        }
+    } else {
+        standup_core::phases::Phase::Discovery
+    };
+
     app.session_id = Some(session.id);
     app.phase = phase;
+    app.starting_phase = starting_phase;
     app.session_cost = cost;
     app.artifact_contents = artifacts;
-    app.artifact_tab = artifact_tab_for_phase(phase);
+    app.artifact_tab = crate::app::ArtifactTab::for_phase(phase);
     app.artifact_scroll = 0;
     app.messages.clear();
 
@@ -145,16 +162,6 @@ pub async fn resume_session(db: &DbConn, app: &mut App, session_id: &str) -> any
     app.chat_scroll = 0;
     app.status_message = Some(format!("Resumed session — Phase: {phase}"));
     Ok(())
-}
-
-/// Map a phase to the artifact tab it produces.
-const fn artifact_tab_for_phase(phase: standup_core::phases::Phase) -> crate::app::ArtifactTab {
-    match phase {
-        standup_core::phases::Phase::Discovery => crate::app::ArtifactTab::Prd,
-        standup_core::phases::Phase::Rfc => crate::app::ArtifactTab::Rfc,
-        standup_core::phases::Phase::UserStories => crate::app::ArtifactTab::Stories,
-        standup_core::phases::Phase::ImplPlan => crate::app::ArtifactTab::Plan,
-    }
 }
 
 fn agent_display_name(role: &str) -> &str {
@@ -502,10 +509,149 @@ mod tests {
 
         use crate::app::ArtifactTab;
 
-        assert_eq!(artifact_tab_for_phase(Phase::Discovery), ArtifactTab::Prd);
-        assert_eq!(artifact_tab_for_phase(Phase::Rfc), ArtifactTab::Rfc);
-        assert_eq!(artifact_tab_for_phase(Phase::UserStories), ArtifactTab::Stories);
-        assert_eq!(artifact_tab_for_phase(Phase::ImplPlan), ArtifactTab::Plan);
+        assert_eq!(ArtifactTab::for_phase(Phase::Discovery), ArtifactTab::Prd);
+        assert_eq!(ArtifactTab::for_phase(Phase::Rfc), ArtifactTab::Rfc);
+        assert_eq!(ArtifactTab::for_phase(Phase::UserStories), ArtifactTab::Stories);
+        assert_eq!(ArtifactTab::for_phase(Phase::ImplPlan), ArtifactTab::Plan);
+    }
+
+    #[tokio::test]
+    async fn resume_skipped_to_rfc_infers_starting_phase() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "skip to rfc").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Simulate a phase skip: set phase to RFC with no PRD artifact
+        {
+            let conn = db.lock().await;
+            standup_db::sessions::update_phase(&conn, &session_id, "rfc").unwrap();
+            // Create an RFC artifact but NO PRD
+            standup_db::artifacts::create(
+                &conn,
+                &standup_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "rfc",
+                    title: "RFC",
+                    content: "# RFC content",
+                    phase: "rfc",
+                    created_by: "architect",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, standup_core::phases::Phase::Rfc);
+        assert_eq!(fresh_app.starting_phase, standup_core::phases::Phase::Rfc);
+        assert_eq!(fresh_app.artifact_tab, crate::app::ArtifactTab::Rfc);
+        assert!(fresh_app.artifact_contents[0].is_empty()); // No PRD
+        assert_eq!(fresh_app.artifact_contents[1], "# RFC content");
+    }
+
+    #[tokio::test]
+    async fn resume_skipped_to_user_stories_infers_starting_phase() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "skip to stories").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Simulate a phase skip: set phase to UserStories with no PRD or RFC
+        {
+            let conn = db.lock().await;
+            standup_db::sessions::update_phase(&conn, &session_id, "user_stories").unwrap();
+            standup_db::artifacts::create(
+                &conn,
+                &standup_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "user_story",
+                    title: "Story",
+                    content: "# Story content",
+                    phase: "user_stories",
+                    created_by: "pm",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, standup_core::phases::Phase::UserStories);
+        assert_eq!(fresh_app.starting_phase, standup_core::phases::Phase::UserStories);
+        assert!(fresh_app.artifact_contents[0].is_empty()); // No PRD
+        assert!(fresh_app.artifact_contents[1].is_empty()); // No RFC
+        assert_eq!(fresh_app.artifact_contents[2], "# Story content");
+    }
+
+    #[tokio::test]
+    async fn resume_normal_session_has_discovery_starting_phase() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "normal flow").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Create a PRD (normal Discovery flow)
+        {
+            let conn = db.lock().await;
+            standup_db::artifacts::create(
+                &conn,
+                &standup_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "prd",
+                    title: "PRD",
+                    content: "# PRD content",
+                    phase: "discovery",
+                    created_by: "pm",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, standup_core::phases::Phase::Discovery);
+        assert_eq!(fresh_app.starting_phase, standup_core::phases::Phase::Discovery);
+    }
+
+    #[tokio::test]
+    async fn resume_at_impl_plan_skipped_from_rfc_infers_rfc() {
+        let db = open_db_in_memory().unwrap();
+        let mut app = App::default();
+        start_session(&db, &mut app, "advanced session").await.unwrap();
+        let session_id = app.session_id.clone().unwrap();
+
+        // Session at impl_plan, has RFC but no PRD → started at RFC
+        {
+            let conn = db.lock().await;
+            standup_db::sessions::update_phase(&conn, &session_id, "impl_plan").unwrap();
+            standup_db::artifacts::create(
+                &conn,
+                &standup_db::artifacts::NewArtifact {
+                    session_id: &session_id,
+                    artifact_type: "rfc",
+                    title: "RFC",
+                    content: "# RFC",
+                    phase: "rfc",
+                    created_by: "architect",
+                    work_item_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let mut fresh_app = App::default();
+        resume_session(&db, &mut fresh_app, &session_id).await.unwrap();
+
+        assert_eq!(fresh_app.phase, standup_core::phases::Phase::ImplPlan);
+        // Has RFC but no PRD → started at Rfc
+        assert_eq!(fresh_app.starting_phase, standup_core::phases::Phase::Rfc);
     }
 
     #[tokio::test]

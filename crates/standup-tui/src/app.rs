@@ -97,6 +97,15 @@ impl ArtifactTab {
         }
     }
 
+    pub const fn for_phase(phase: Phase) -> Self {
+        match phase {
+            Phase::Discovery => Self::Prd,
+            Phase::Rfc => Self::Rfc,
+            Phase::UserStories => Self::Stories,
+            Phase::ImplPlan => Self::Plan,
+        }
+    }
+
     pub const fn prev(self) -> Self {
         match self {
             Self::Prd => Self::Plan,
@@ -123,6 +132,8 @@ pub struct App {
     #[allow(dead_code)]
     pub session_id: Option<String>,
     pub phase: Phase,
+    /// The phase this session actually started at (for skipped-phase display).
+    pub starting_phase: Phase,
     pub focus: FocusPanel,
 
     // Chat state
@@ -174,6 +185,7 @@ impl App {
             should_quit: false,
             session_id: None,
             phase: Phase::Discovery,
+            starting_phase: Phase::Discovery,
             focus: FocusPanel::Chat,
 
             messages: Vec::new(),
@@ -363,6 +375,20 @@ mod tests {
         assert_eq!(ArtifactTab::from_artifact_type("user_story"), Some(ArtifactTab::Stories));
         assert_eq!(ArtifactTab::from_artifact_type("impl_plan"), Some(ArtifactTab::Plan));
         assert_eq!(ArtifactTab::from_artifact_type("bogus"), None);
+    }
+
+    #[test]
+    fn artifact_tab_for_phase() {
+        assert_eq!(ArtifactTab::for_phase(Phase::Discovery), ArtifactTab::Prd);
+        assert_eq!(ArtifactTab::for_phase(Phase::Rfc), ArtifactTab::Rfc);
+        assert_eq!(ArtifactTab::for_phase(Phase::UserStories), ArtifactTab::Stories);
+        assert_eq!(ArtifactTab::for_phase(Phase::ImplPlan), ArtifactTab::Plan);
+    }
+
+    #[test]
+    fn app_starting_phase_defaults_to_discovery() {
+        let app = App::default();
+        assert_eq!(app.starting_phase, Phase::Discovery);
     }
 
     #[test]

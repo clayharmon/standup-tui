@@ -22,6 +22,9 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
         let style = if *phase == app.phase {
             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+        } else if *phase < app.starting_phase {
+            // Skipped phase
+            Style::default().fg(Color::DarkGray).add_modifier(Modifier::CROSSED_OUT)
         } else {
             Style::default().fg(Color::DarkGray)
         };

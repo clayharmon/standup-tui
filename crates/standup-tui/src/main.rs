@@ -199,8 +199,16 @@ fn handle_app_event(app: &mut App, event: AppEvent) -> Option<HeartbeatRequest> 
                 false,
             );
         }
-        AppEvent::PhaseTransition { to, .. } => {
+        AppEvent::PhaseTransition { from, to } => {
+            // Capture phase skip: if we're jumping from Discovery, record the starting phase
+            if from == standup_core::phases::Phase::Discovery
+                && app.starting_phase == standup_core::phases::Phase::Discovery
+                && to != standup_core::phases::Phase::Discovery
+            {
+                app.starting_phase = to;
+            }
             app.phase = to;
+            app.artifact_tab = ArtifactTab::for_phase(to);
             app.push_message("System", &format!("Advanced to phase: {to}"), false);
         }
         AppEvent::ArtifactUpdated { artifact_type, content } => {
@@ -612,6 +620,53 @@ mod tests {
             AppEvent::PhaseTransition { from: Phase::Discovery, to: Phase::Rfc },
         );
         assert_eq!(app.phase, Phase::Rfc);
+        assert_eq!(app.artifact_tab, ArtifactTab::Rfc);
+    }
+
+    #[test]
+    fn phase_skip_updates_starting_phase() {
+        let mut app = test_app();
+        assert_eq!(app.starting_phase, Phase::Discovery);
+
+        // Skipping from Discovery to UserStories
+        handle_app_event(
+            &mut app,
+            AppEvent::PhaseTransition { from: Phase::Discovery, to: Phase::UserStories },
+        );
+        assert_eq!(app.phase, Phase::UserStories);
+        assert_eq!(app.starting_phase, Phase::UserStories);
+        assert_eq!(app.artifact_tab, ArtifactTab::Stories);
+    }
+
+    #[test]
+    fn normal_phase_transition_does_not_update_starting_phase() {
+        let mut app = test_app();
+        // Simulate normal flow: Discovery → Rfc (not a skip, but normal advance)
+        // First set starting_phase to Rfc to simulate a prior skip
+        app.starting_phase = Phase::Rfc;
+        app.phase = Phase::Rfc;
+
+        // Normal advance from Rfc → UserStories should NOT change starting_phase
+        handle_app_event(
+            &mut app,
+            AppEvent::PhaseTransition { from: Phase::Rfc, to: Phase::UserStories },
+        );
+        assert_eq!(app.phase, Phase::UserStories);
+        assert_eq!(app.starting_phase, Phase::Rfc); // unchanged
+    }
+
+    #[test]
+    fn phase_skip_to_rfc_updates_correctly() {
+        let mut app = test_app();
+        assert_eq!(app.starting_phase, Phase::Discovery);
+
+        handle_app_event(
+            &mut app,
+            AppEvent::PhaseTransition { from: Phase::Discovery, to: Phase::Rfc },
+        );
+        assert_eq!(app.phase, Phase::Rfc);
+        assert_eq!(app.starting_phase, Phase::Rfc);
+        assert_eq!(app.artifact_tab, ArtifactTab::Rfc);
     }
 
     #[test]
