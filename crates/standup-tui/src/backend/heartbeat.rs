@@ -785,3 +785,213 @@ fn approve_latest_artifact_for_work_item(
 
     standup_db::artifacts::update_status(conn, latest.id, "approved")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_db() -> rusqlite::Connection {
+        standup_db::open_in_memory().unwrap()
+    }
+
+    fn create_test_session(conn: &rusqlite::Connection) -> String {
+        let id = "test-session-1".to_string();
+        standup_db::sessions::create(conn, &id, "Test goal").unwrap();
+        id
+    }
+
+    #[test]
+    fn build_artifact_summary_empty() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+        let summary = build_artifact_summary(&conn, &sid).unwrap();
+        assert!(summary.is_empty());
+    }
+
+    #[test]
+    fn build_artifact_summary_with_artifacts() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &sid,
+                artifact_type: "prd",
+                title: "My PRD",
+                content: "PRD content",
+                phase: "discovery",
+                created_by: "pm",
+                work_item_id: None,
+            },
+        )
+        .unwrap();
+
+        let summary = build_artifact_summary(&conn, &sid).unwrap();
+        assert!(summary.contains("prd"));
+        assert!(summary.contains("My PRD"));
+        assert!(summary.contains("v1"));
+    }
+
+    #[test]
+    fn load_work_item_context_no_work_item() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        let (title, desc, parent) = load_work_item_context(&conn, &sid, None, "prd").unwrap();
+        assert_eq!(title, "Test goal");
+        assert_eq!(desc, "Test goal");
+        assert!(parent.is_empty());
+    }
+
+    #[test]
+    fn load_work_item_context_with_work_item() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        let ids = standup_core::work_items::create_work_items(
+            &conn,
+            &sid,
+            None,
+            &[standup_core::orchestrator::actions::WorkItemSpec {
+                title: "WI Title".to_string(),
+                description: "WI Description".to_string(),
+            }],
+        )
+        .unwrap();
+
+        let (title, desc, _) = load_work_item_context(&conn, &sid, Some(ids[0]), "prd").unwrap();
+        assert_eq!(title, "WI Title");
+        assert_eq!(desc, "WI Description");
+    }
+
+    #[test]
+    fn load_work_item_context_rfc_has_prd_parent() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &sid,
+                artifact_type: "prd",
+                title: "PRD",
+                content: "PRD body",
+                phase: "discovery",
+                created_by: "pm",
+                work_item_id: None,
+            },
+        )
+        .unwrap();
+
+        let (_, _, parent) = load_work_item_context(&conn, &sid, None, "rfc").unwrap();
+        assert_eq!(parent, "PRD body");
+    }
+
+    #[test]
+    fn has_artifact_for_work_item_false() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+        assert!(!has_artifact_for_work_item(&conn, &sid, 999).unwrap());
+    }
+
+    #[test]
+    fn has_artifact_for_work_item_true() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        let ids = standup_core::work_items::create_work_items(
+            &conn,
+            &sid,
+            None,
+            &[standup_core::orchestrator::actions::WorkItemSpec {
+                title: "WI".to_string(),
+                description: "desc".to_string(),
+            }],
+        )
+        .unwrap();
+
+        standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &sid,
+                artifact_type: "prd",
+                title: "PRD",
+                content: "body",
+                phase: "discovery",
+                created_by: "pm",
+                work_item_id: Some(ids[0]),
+            },
+        )
+        .unwrap();
+
+        assert!(has_artifact_for_work_item(&conn, &sid, ids[0]).unwrap());
+    }
+
+    #[test]
+    fn approve_latest_artifact_for_work_item_succeeds() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+
+        let ids = standup_core::work_items::create_work_items(
+            &conn,
+            &sid,
+            None,
+            &[standup_core::orchestrator::actions::WorkItemSpec {
+                title: "WI".to_string(),
+                description: "desc".to_string(),
+            }],
+        )
+        .unwrap();
+
+        standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &sid,
+                artifact_type: "prd",
+                title: "PRD",
+                content: "body",
+                phase: "discovery",
+                created_by: "pm",
+                work_item_id: Some(ids[0]),
+            },
+        )
+        .unwrap();
+
+        approve_latest_artifact_for_work_item(&conn, &sid, ids[0]).unwrap();
+
+        let artifact =
+            standup_db::artifacts::get_latest_by_type(&conn, &sid, "prd").unwrap().unwrap();
+        assert_eq!(artifact.status, "approved");
+    }
+
+    #[test]
+    fn approve_latest_for_work_item_no_artifact_errors() {
+        let conn = setup_db();
+        let sid = create_test_session(&conn);
+        let result = approve_latest_artifact_for_work_item(&conn, &sid, 999);
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn run_heartbeat_sends_max_beats_pause() {
+        let conn = setup_db();
+        let db = std::sync::Arc::new(tokio::sync::Mutex::new(conn));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let sid = {
+            let conn = db.lock().await;
+            create_test_session(&conn)
+        };
+
+        run_heartbeat(db, tx, sid, MAX_BEATS, None, None).await;
+
+        // Should receive AutopilotPaused then HeartbeatComplete
+        let mut found_paused = false;
+        while let Ok(event) = rx.try_recv() {
+            if matches!(event, AppEvent::AutopilotPaused { .. }) {
+                found_paused = true;
+            }
+        }
+        assert!(found_paused, "Should pause at max beats");
+    }
+}
