@@ -41,6 +41,35 @@ pub fn advance_phase(conn: &Connection, session_id: &str) -> anyhow::Result<Phas
     Ok(next)
 }
 
+/// Set the starting phase of a session, skipping earlier phases.
+///
+/// Only valid when the session is still at `Discovery` (i.e. nothing has happened yet).
+/// The target must be a valid starting phase (not `ImplPlan`).
+pub fn set_starting_phase(
+    conn: &Connection,
+    session_id: &str,
+    target: Phase,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        target.is_valid_starting_phase(),
+        "cannot start a session at {target} — ImplPlan requires preceding phases"
+    );
+
+    let session = standup_db::sessions::get(conn, session_id)?
+        .ok_or_else(|| anyhow::anyhow!("session not found: {session_id}"))?;
+
+    let current: Phase = session.phase.parse()?;
+    anyhow::ensure!(
+        current == Phase::Discovery,
+        "can only set starting phase from Discovery, currently at {current}"
+    );
+
+    if target != Phase::Discovery {
+        standup_db::sessions::update_phase(conn, session_id, target.db_key())?;
+    }
+    Ok(())
+}
+
 /// Complete a session.
 pub fn complete_session(conn: &Connection, session_id: &str) -> anyhow::Result<()> {
     standup_db::sessions::update_status(conn, session_id, "completed").context("completing session")
@@ -142,6 +171,136 @@ mod tests {
         standup_db::sessions::update_phase(&conn, &id, "impl_plan").unwrap();
         let err = advance_phase(&conn, &id).unwrap_err();
         assert!(err.to_string().contains("terminal"));
+    }
+
+    #[test]
+    fn set_starting_phase_to_rfc_succeeds() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+        set_starting_phase(&conn, &id, Phase::Rfc).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::Rfc);
+    }
+
+    #[test]
+    fn set_starting_phase_to_user_stories_succeeds() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+        set_starting_phase(&conn, &id, Phase::UserStories).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::UserStories);
+    }
+
+    #[test]
+    fn set_starting_phase_to_discovery_is_noop() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+        set_starting_phase(&conn, &id, Phase::Discovery).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::Discovery);
+    }
+
+    #[test]
+    fn set_starting_phase_to_impl_plan_fails() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+        let err = set_starting_phase(&conn, &id, Phase::ImplPlan).unwrap_err();
+        assert!(err.to_string().contains("ImplPlan"));
+    }
+
+    #[test]
+    fn set_starting_phase_when_not_at_discovery_fails() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+        standup_db::sessions::update_phase(&conn, &id, "rfc").unwrap();
+        let err = set_starting_phase(&conn, &id, Phase::UserStories).unwrap_err();
+        assert!(err.to_string().contains("Discovery"));
+    }
+
+    #[test]
+    fn set_starting_phase_then_advance_from_rfc() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+
+        // Skip to RFC
+        set_starting_phase(&conn, &id, Phase::Rfc).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::Rfc);
+
+        // Create and approve an RFC artifact, then advance to UserStories
+        let art_id = standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &id,
+                artifact_type: "rfc",
+                title: "Test RFC",
+                content: "rfc content",
+                phase: "rfc",
+                created_by: "architect",
+                work_item_id: None,
+            },
+        )
+        .unwrap();
+        standup_db::artifacts::update_status(&conn, art_id, "approved").unwrap();
+
+        let next = advance_phase(&conn, &id).unwrap();
+        assert_eq!(next, Phase::UserStories);
+    }
+
+    #[test]
+    fn set_starting_phase_then_advance_from_user_stories() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+
+        // Skip to UserStories
+        set_starting_phase(&conn, &id, Phase::UserStories).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::UserStories);
+
+        // Create and approve a user_story artifact, then advance to ImplPlan
+        let art_id = standup_db::artifacts::create(
+            &conn,
+            &standup_db::artifacts::NewArtifact {
+                session_id: &id,
+                artifact_type: "user_story",
+                title: "Test Story",
+                content: "story content",
+                phase: "user_stories",
+                created_by: "pm",
+                work_item_id: None,
+            },
+        )
+        .unwrap();
+        standup_db::artifacts::update_status(&conn, art_id, "approved").unwrap();
+
+        let next = advance_phase(&conn, &id).unwrap();
+        assert_eq!(next, Phase::ImplPlan);
+    }
+
+    #[test]
+    fn set_starting_phase_nonexistent_session_fails() {
+        let conn = setup();
+        let err = set_starting_phase(&conn, "nonexistent", Phase::Rfc).unwrap_err();
+        assert!(err.to_string().contains("session not found"));
+    }
+
+    #[test]
+    fn set_starting_phase_idempotent_for_discovery() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+
+        // Setting to Discovery multiple times is fine (no-op)
+        set_starting_phase(&conn, &id, Phase::Discovery).unwrap();
+        set_starting_phase(&conn, &id, Phase::Discovery).unwrap();
+        assert_eq!(current_phase(&conn, &id).unwrap(), Phase::Discovery);
+    }
+
+    #[test]
+    fn set_starting_phase_cannot_be_called_twice_with_skip() {
+        let conn = setup();
+        let id = create_session(&conn, "test").unwrap();
+
+        // First skip succeeds
+        set_starting_phase(&conn, &id, Phase::Rfc).unwrap();
+
+        // Second skip fails because we're no longer at Discovery
+        let err = set_starting_phase(&conn, &id, Phase::UserStories).unwrap_err();
+        assert!(err.to_string().contains("Discovery"));
     }
 
     #[test]
