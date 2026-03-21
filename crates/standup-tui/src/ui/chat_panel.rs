@@ -323,4 +323,97 @@ mod tests {
             "Bottom of chat should show padding, not still be mid-message ({visible_words} 'word' occurrences in last 4 rows)"
         );
     }
+
+    #[test]
+    fn chat_empty_shows_placeholder() {
+        let backend = TestBackend::new(60, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::default();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let buf = terminal.backend().buffer().clone();
+        let content = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(content.contains("Start a conversation"), "Should show empty state");
+    }
+
+    #[test]
+    fn chat_renders_streaming_indicator() {
+        let backend = TestBackend::new(60, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::default();
+        app.streaming = Some(crate::app::StreamingMessage {
+            agent: standup_core::agents::AgentRole::Architect,
+            partial_text: "Working on it".to_string(),
+        });
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let buf = terminal.backend().buffer().clone();
+        let content = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(content.contains("[Architect]"), "Should show streaming agent name");
+        assert!(content.contains("Working on it"), "Should show partial text");
+    }
+
+    #[test]
+    fn render_markdown_headings() {
+        let lines = render_markdown("# H1\n## H2\n### H3");
+        assert!(!lines.is_empty(), "Should produce lines for headings");
+    }
+
+    #[test]
+    fn render_markdown_bold_and_italic() {
+        let lines = render_markdown("**bold** and *italic*");
+        assert!(!lines.is_empty());
+        // Check that bold span exists
+        let spans: Vec<&Span> = lines.iter().flat_map(|l| l.spans.iter()).collect();
+        let has_bold = spans.iter().any(|s| s.style.add_modifier.contains(Modifier::BOLD));
+        assert!(has_bold, "Should have bold text");
+    }
+
+    #[test]
+    fn render_markdown_code() {
+        let lines = render_markdown("Use `foo()` here");
+        let text: String =
+            lines.iter().flat_map(|l| l.spans.iter()).map(|s| s.content.to_string()).collect();
+        assert!(text.contains("`foo()`"), "Should render inline code");
+    }
+
+    #[test]
+    fn render_markdown_code_block() {
+        let lines = render_markdown("```\nfn main() {}\n```");
+        assert!(!lines.is_empty());
+        let has_green =
+            lines.iter().flat_map(|l| l.spans.iter()).any(|s| s.style.fg == Some(Color::Green));
+        assert!(has_green, "Code block should be green");
+    }
+
+    #[test]
+    fn render_markdown_list_items() {
+        let lines = render_markdown("- item one\n- item two");
+        let text: String =
+            lines.iter().flat_map(|l| l.spans.iter()).map(|s| s.content.to_string()).collect();
+        assert!(text.contains("•"), "Should render bullet points");
+    }
+
+    #[test]
+    fn role_color_mapping() {
+        assert_eq!(role_color("PM"), Color::Cyan);
+        assert_eq!(role_color("UX"), Color::Magenta);
+        assert_eq!(role_color("Architect"), Color::Blue);
+        assert_eq!(role_color("Sr. Dev"), Color::Green);
+        assert_eq!(role_color("Jr. Dev"), Color::Yellow);
+        assert_eq!(role_color("QE"), Color::Red);
+        assert_eq!(role_color("Unknown"), Color::White);
+    }
 }

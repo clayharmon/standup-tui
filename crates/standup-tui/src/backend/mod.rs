@@ -33,3 +33,18 @@ pub fn open_db_in_memory() -> anyhow::Result<DbConn> {
 pub fn exports_dir() -> anyhow::Result<PathBuf> {
     standup_core::config::Config::exports_dir()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_db_in_memory_works() {
+        let db = open_db_in_memory().unwrap();
+        let count: i64 = db
+            .blocking_lock()
+            .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}
