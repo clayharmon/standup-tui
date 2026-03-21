@@ -46,6 +46,21 @@ The team hasn't discussed enough yet. Use "discuss" to get input before drafting
 ## Your Available Actions
 
 Respond with ONLY a JSON object. Choose ONE action:
+{% if can_set_starting_phase %}
+
+### 0. set_starting_phase — Skip early phases if the request is simple enough
+```
+{"action": "set_starting_phase", "phase": "rfc", "reasoning": "Why this phase is appropriate"}
+```
+Use when: This is the very start of the session (no artifacts, no discussion). Evaluate the session goal's complexity:
+- **"discovery"** (default): Complex, ambiguous, or novel problems that need a PRD to define scope, requirements, and success metrics.
+- **"rfc"**: Well-defined feature with clear scope but needs technical design decisions. Skip the PRD.
+- **"user_stories"**: Small, focused task where the technical approach is obvious. Skip both PRD and RFC.
+- **NEVER use "impl_plan"**: Always need user stories before implementation planning.
+- **Honor explicit requests**: If the user says "write me a PRD", "I need an RFC", or asks for a specific artifact, start at the matching phase regardless of complexity.
+
+This action is only available on the first heartbeat. After this beat it will not appear.
+{% endif %}
 
 ### 1. discuss — Route discussion to team members
 ```
@@ -92,7 +107,7 @@ Use when: Every work item has been fully planned through implementation plans.
 ## Decision Guidelines
 
 1. **Collaborate first**: Discuss with 2-3 team members before every artifact draft. The discussion count shows how much collaboration has happened — aim for 4+ messages before drafting. Quick back-and-forth is better than one big monologue.
-2. **Follow the hierarchy**: PRD -> create top-level work items -> RFC each one -> create child stories -> user_story each one -> create grandchild tasks -> impl_plan each one. Never skip a level.
+2. **Follow the hierarchy**: After the starting phase, proceed in order: PRD -> create top-level work items -> RFC each one -> create child stories -> user_story each one -> create grandchild tasks -> impl_plan each one.
 3. **Use the right people**: PM drafts PRDs. Architect drafts RFCs. PM or UX drafts user stories. Senior Dev or Architect drafts impl plans.
 4. **Devil's advocates**: Include architect and senior_dev when reviewing drafts — they challenge assumptions.
 5. **Everyone contributes**: Jr Dev asks clarifying questions early. QE catches edge cases in stories and plans. UX ensures user flows make sense.
