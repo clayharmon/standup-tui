@@ -214,4 +214,40 @@ mod tests {
             assert_eq!(parsed, role);
         }
     }
+
+    #[test]
+    fn serde_aliases() {
+        let jr: AgentRole = serde_json::from_str("\"junior_dev_1\"").unwrap();
+        assert_eq!(jr, AgentRole::JrDev);
+        let qe: AgentRole = serde_json::from_str("\"junior_dev_2\"").unwrap();
+        assert_eq!(qe, AgentRole::Qe);
+    }
+
+    #[test]
+    fn from_db_key_aliases() {
+        assert_eq!(AgentRole::from_db_key("junior_dev_1"), Some(AgentRole::JrDev));
+        assert_eq!(AgentRole::from_db_key("junior_dev_2"), Some(AgentRole::Qe));
+        assert_eq!(AgentRole::from_db_key("bogus"), None);
+    }
+
+    #[test]
+    fn display_impl() {
+        assert_eq!(format!("{}", AgentRole::Pm), "PM");
+        assert_eq!(format!("{}", AgentRole::SeniorDev), "Sr. Dev");
+        assert_eq!(format!("{}", AgentRole::JrDev), "Jr. Dev");
+    }
+
+    #[test]
+    fn expertise_non_empty() {
+        for role in AgentRole::ALL {
+            assert!(!role.expertise().is_empty(), "{role:?} should have at least one expertise");
+        }
+    }
+
+    #[test]
+    fn all_db_keys_unique() {
+        let keys: std::collections::HashSet<&str> =
+            AgentRole::ALL.iter().map(|r| r.db_key()).collect();
+        assert_eq!(keys.len(), 6);
+    }
 }

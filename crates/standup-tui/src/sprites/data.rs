@@ -460,4 +460,86 @@ mod tests {
             assert_eq!(rendered.len(), 6, "12 pixel rows -> 6 terminal rows for {role}");
         }
     }
+
+    #[test]
+    fn generate_themed_sprites_original() {
+        let sprites = generate_themed_sprites(0);
+        assert_eq!(sprites.len(), 6, "Should have 6 agents");
+        for agent_sprites in &sprites {
+            assert_eq!(agent_sprites[0].len(), 12, "Frame 0 should have 12 rows");
+            assert_eq!(agent_sprites[1].len(), 12, "Frame 1 should have 12 rows");
+            for row in &agent_sprites[0] {
+                assert_eq!(row.len(), 10, "Each row should have 10 pixels");
+            }
+        }
+    }
+
+    #[test]
+    fn generate_themed_sprites_warm() {
+        let sprites = generate_themed_sprites(1);
+        assert_eq!(sprites.len(), 6);
+        // Warm theme should differ from original
+        let original = generate_themed_sprites(0);
+        // At least one pixel should differ (theme applies color swaps)
+        let mut found_diff = false;
+        'outer: for (a, b) in sprites.iter().zip(original.iter()) {
+            for (r1, r2) in a[0].iter().zip(b[0].iter()) {
+                for (p1, p2) in r1.iter().zip(r2.iter()) {
+                    if p1 != p2 {
+                        found_diff = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        assert!(found_diff, "Warm theme should differ from original");
+    }
+
+    #[test]
+    fn generate_themed_sprites_cool() {
+        let sprites = generate_themed_sprites(2);
+        assert_eq!(sprites.len(), 6);
+    }
+
+    #[test]
+    fn generate_themed_sprites_pastel() {
+        let sprites = generate_themed_sprites(3);
+        assert_eq!(sprites.len(), 6);
+    }
+
+    #[test]
+    fn generate_themed_sprites_clamped() {
+        // Theme index beyond range should be clamped
+        let sprites = generate_themed_sprites(99);
+        assert_eq!(sprites.len(), 6);
+    }
+
+    #[test]
+    fn apply_palette_remaps_colors() {
+        let frame = &PM_IDLE.frames[0];
+        let palette = [(24, 196), (160, 33), (25, 28)];
+        let result = apply_palette(frame, palette);
+        assert_eq!(result.len(), 12);
+        // Check that navy blue (24) was remapped to red (196)
+        let mut found_remap = false;
+        for row in &result {
+            for pixel in row {
+                if *pixel == Some(Color::Indexed(196)) {
+                    found_remap = true;
+                    break;
+                }
+            }
+        }
+        assert!(found_remap, "Palette should remap Indexed(24) to Indexed(196)");
+    }
+
+    #[test]
+    fn idle_sheet_returns_correct_sheet() {
+        assert_eq!(idle_sheet(AgentRole::Pm).frames[0].width, 10);
+        assert_eq!(idle_sheet(AgentRole::Ux).frames[0].width, 10);
+        assert_eq!(idle_sheet(AgentRole::Architect).frames[0].width, 10);
+        assert_eq!(idle_sheet(AgentRole::SeniorDev).frames[0].width, 10);
+        assert_eq!(idle_sheet(AgentRole::JrDev).frames[0].width, 10);
+        assert_eq!(idle_sheet(AgentRole::Qe).frames[0].width, 10);
+    }
 }

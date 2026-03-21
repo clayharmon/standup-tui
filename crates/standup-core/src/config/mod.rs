@@ -376,4 +376,91 @@ max_cost_per_session = 10.0
         // Should not add .standup/ since .team already covers it
         assert!(!content.contains(".standup/"));
     }
+
+    #[test]
+    fn ensure_gitignore_recognizes_slash_prefixed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "/.standup/\n").unwrap();
+
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert_eq!(content.matches(".standup/").count(), 1, "Should not duplicate entry");
+    }
+
+    #[test]
+    fn ensure_gitignore_appends_newline_to_existing_no_trailing_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "node_modules").unwrap();
+
+        ensure_gitignore(dir.path());
+
+        let content = std::fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert!(content.contains("node_modules\n"), "Should add newline before appending");
+        assert!(content.contains(".standup/"));
+    }
+
+    #[test]
+    fn model_override_all_roles() {
+        let config = Config::default();
+        for role in crate::agents::AgentRole::ALL {
+            assert!(
+                config.model_override(&role).is_none(),
+                "Default config should have no overrides"
+            );
+        }
+    }
+
+    #[test]
+    fn effective_model_with_override() {
+        let mut config = Config::default();
+        config.models.architect = Some("opus".to_string());
+        assert_eq!(config.effective_model(&crate::agents::AgentRole::Architect), "opus");
+        assert_eq!(config.effective_model(&crate::agents::AgentRole::Pm), "sonnet");
+    }
+
+    #[test]
+    fn effective_model_all_overrides() {
+        let mut config = Config::default();
+        config.models.pm = Some("opus".to_string());
+        config.models.ux = Some("opus".to_string());
+        config.models.architect = Some("opus".to_string());
+        config.models.senior_dev = Some("opus".to_string());
+        config.models.jr_dev = Some("opus".to_string());
+        config.models.qe = Some("opus".to_string());
+
+        for role in crate::agents::AgentRole::ALL {
+            assert_eq!(config.effective_model(&role), "opus");
+        }
+    }
+
+    #[test]
+    fn invalid_token_limit() {
+        let mut config = Config::default();
+        config.session.max_tokens_per_response = 0;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn animation_fps_boundary() {
+        let mut config = Config::default();
+        config.ui.animation_fps = 61;
+        assert!(config.validate().is_err());
+
+        config.ui.animation_fps = 60;
+        assert!(config.validate().is_ok());
+
+        config.ui.animation_fps = 1;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn panel_split_boundary() {
+        let mut config = Config::default();
+        config.ui.panel_split = 0;
+        assert!(config.validate().is_err());
+
+        config.ui.panel_split = 99;
+        assert!(config.validate().is_ok());
+    }
 }
