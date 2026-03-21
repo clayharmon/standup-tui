@@ -55,6 +55,9 @@ pub enum PmAction {
         parent_work_item_id: Option<i64>,
         items: Vec<WorkItemSpec>,
     },
+    /// Set the starting phase for this session (skip early phases).
+    /// Only valid on the first heartbeat when no artifacts or discussion exist.
+    SetStartingPhase { phase: String, reasoning: String },
     /// Pause autopilot and ask the user a question.
     AskUser { question: String },
     /// All work for this session is complete.
@@ -159,6 +162,62 @@ mod tests {
             assert_eq!(items[0].title, "Auth");
         } else {
             panic!("expected CreateWorkItems");
+        }
+    }
+
+    #[test]
+    fn parse_set_starting_phase() {
+        let json = r#"{"action": "set_starting_phase", "phase": "rfc", "reasoning": "Well-defined feature"}"#;
+        let action = parse_pm_action(json);
+        if let PmAction::SetStartingPhase { phase, reasoning } = action {
+            assert_eq!(phase, "rfc");
+            assert_eq!(reasoning, "Well-defined feature");
+        } else {
+            panic!("expected SetStartingPhase");
+        }
+    }
+
+    #[test]
+    fn parse_set_starting_phase_user_stories() {
+        let json = r#"{"action": "set_starting_phase", "phase": "user_stories", "reasoning": "Simple task"}"#;
+        let action = parse_pm_action(json);
+        if let PmAction::SetStartingPhase { phase, .. } = action {
+            assert_eq!(phase, "user_stories");
+        } else {
+            panic!("expected SetStartingPhase");
+        }
+    }
+
+    #[test]
+    fn serde_roundtrip_set_starting_phase() {
+        let action =
+            PmAction::SetStartingPhase { phase: "rfc".into(), reasoning: "Clear scope".into() };
+        let json = serde_json::to_string(&action).unwrap();
+        let parsed: PmAction = serde_json::from_str(&json).unwrap();
+        assert!(matches!(parsed, PmAction::SetStartingPhase { .. }));
+    }
+
+    #[test]
+    fn parse_set_starting_phase_with_code_block() {
+        let response = "Based on my analysis:\n```json\n{\"action\": \"set_starting_phase\", \"phase\": \"user_stories\", \"reasoning\": \"Simple task\"}\n```\nLet's begin.";
+        let action = parse_pm_action(response);
+        if let PmAction::SetStartingPhase { phase, reasoning } = action {
+            assert_eq!(phase, "user_stories");
+            assert_eq!(reasoning, "Simple task");
+        } else {
+            panic!("expected SetStartingPhase, got {action:?}");
+        }
+    }
+
+    #[test]
+    fn parse_set_starting_phase_discovery_noop() {
+        let json = r#"{"action": "set_starting_phase", "phase": "discovery", "reasoning": "Complex problem needs full analysis"}"#;
+        let action = parse_pm_action(json);
+        if let PmAction::SetStartingPhase { phase, reasoning } = action {
+            assert_eq!(phase, "discovery");
+            assert!(reasoning.contains("Complex"));
+        } else {
+            panic!("expected SetStartingPhase");
         }
     }
 
