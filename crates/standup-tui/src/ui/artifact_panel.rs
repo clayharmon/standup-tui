@@ -67,3 +67,95 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
         frame.render_widget(paragraph, content_area);
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+
+    fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        let buf = terminal.backend().buffer().clone();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn artifact_panel_shows_tabs() {
+        let backend = TestBackend::new(50, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::default();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let content = buffer_text(&terminal);
+        assert!(content.contains("PRD"), "Should show PRD tab");
+        assert!(content.contains("RFC"), "Should show RFC tab");
+        assert!(content.contains("Stories"), "Should show Stories tab");
+        assert!(content.contains("Plan"), "Should show Plan tab");
+    }
+
+    #[test]
+    fn artifact_panel_shows_placeholder_when_empty() {
+        let backend = TestBackend::new(50, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::default();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let content = buffer_text(&terminal);
+        assert!(content.contains("No PRD yet"), "Should show placeholder for empty PRD");
+    }
+
+    #[test]
+    fn artifact_panel_shows_content_when_present() {
+        let backend = TestBackend::new(50, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let mut app = App::default();
+        app.artifact_contents[ArtifactTab::Prd.index()] = "My PRD content here".to_string();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let content = buffer_text(&terminal);
+        assert!(content.contains("My PRD content here"), "Should show artifact content");
+        assert!(!content.contains("No PRD yet"), "Should not show placeholder");
+    }
+
+    #[test]
+    fn artifact_panel_focused_has_cyan_border() {
+        let backend = TestBackend::new(50, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App { focus: FocusPanel::Artifacts, ..App::default() };
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let cell = &terminal.backend().buffer()[(0, 0)];
+        assert_eq!(cell.fg, Color::Cyan, "Focused panel should have Cyan border");
+    }
+
+    #[test]
+    fn artifact_panel_unfocused_has_dark_border() {
+        let backend = TestBackend::new(50, 15);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::default();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+
+        let cell = &terminal.backend().buffer()[(0, 0)];
+        assert_eq!(cell.fg, Color::DarkGray, "Unfocused panel should have DarkGray border");
+    }
+
+    #[test]
+    fn artifact_panel_tiny_area_does_not_panic() {
+        let backend = TestBackend::new(5, 3);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let app = App::default();
+
+        terminal.draw(|frame| render(frame, &app, frame.area())).unwrap();
+    }
+}
